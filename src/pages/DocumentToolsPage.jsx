@@ -828,16 +828,30 @@ function DocumentToolsPage() {
 
   async function mergePdfs() {
     if (pdfFiles.length < 2) throw new Error("Pilih setidaknya dua file PDF untuk digabungkan.");
-    const { PDFDocument, degrees } = await import("pdf-lib");
+    const [{ PDFDocument, degrees }, { jsPDF }, pdfjs] = await Promise.all([
+      import("pdf-lib"),
+      import("jspdf"),
+      import("pdfjs-dist/legacy/build/pdf.mjs"),
+    ]);
+    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
     const merged = await PDFDocument.create();
+    let hasEncryptedFile = false;
+
     for (const item of pdfFiles) {
       const { file, rotation } = item;
       let source;
       try {
-        source = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+        source = await PDFDocument.load(await file.arrayBuffer());
       } catch (loadError) {
         const message = loadError?.message || "format PDF tidak didukung";
+        if (message.toLowerCase().includes("encrypted")) {
+          hasEncryptedFile = true;
+          break;
+        }
         throw new Error(`${file.name}: PDF tidak dapat dibaca untuk digabungkan (${message}).`);
+      }
+      if (source.getPageCount() === 0) {
+        throw new Error(`${file.name}: PDF tidak memiliki halaman yang dapat digabungkan.`);
       }
       const pages = await merged.copyPages(source, source.getPageIndices());
       pages.forEach((page) => {
@@ -845,8 +859,53 @@ function DocumentToolsPage() {
         merged.addPage(page);
       });
     }
-    const bytes = await merged.save({ useObjectStreams: true });
-    return saveBlob(new Blob([bytes], { type: "application/pdf" }), "gabungan.pdf");
+
+    if (!hasEncryptedFile) {
+      if (merged.getPageCount() === 0) throw new Error("Tidak ada halaman yang berhasil digabungkan.");
+      const bytes = await merged.save({ useObjectStreams: true });
+      return saveBlob(new Blob([bytes], { type: "application/pdf" }), "gabungan.pdf");
+    }
+
+    // pdf-lib tidak dapat menyalin isi PDF terenkripsi walaupun pemeriksaannya
+    // diabaikan. Fallback ini merender seluruh halaman menjadi gambar agar file
+    // terenkripsi tetap dapat digabungkan tanpa menghasilkan halaman kosong.
+    let rasterizedPdf;
+    for (const item of pdfFiles) {
+      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await item.file.arrayBuffer()) });
+      let pdfDocument;
+      try {
+        pdfDocument = await loadingTask.promise;
+        for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+          const page = await pdfDocument.getPage(pageNumber);
+          const scale = 1.5;
+          const viewport = page.getViewport({ scale, rotation: page.rotate + item.rotation });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const context = canvas.getContext("2d", { alpha: false });
+          if (!context) throw new Error("Browser tidak dapat memproses halaman PDF.");
+          await page.render({ canvasContext: context, viewport, background: "#fff" }).promise;
+          const pageWidth = viewport.width / scale;
+          const pageHeight = viewport.height / scale;
+          if (!rasterizedPdf) rasterizedPdf = new jsPDF({ unit: "pt", format: [pageWidth, pageHeight], compress: true });
+          else rasterizedPdf.addPage([pageWidth, pageHeight]);
+          rasterizedPdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pageWidth, pageHeight, undefined, "FAST");
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      } catch (renderError) {
+        const message = renderError?.message || "PDF tidak dapat dirender";
+        if (renderError?.name === "PasswordException" || message.toLowerCase().includes("password")) {
+          throw new Error(`${item.file.name}: PDF membutuhkan password. Masukkan password atau gunakan PDF tanpa password.`);
+        }
+        throw new Error(`${item.file.name}: PDF terenkripsi tidak dapat diproses (${message}).`);
+      } finally {
+        await (pdfDocument?.destroy() || loadingTask.destroy());
+      }
+    }
+    if (!rasterizedPdf) throw new Error("Tidak ada halaman yang berhasil digabungkan.");
+    setNotice("PDF terenkripsi berhasil digabungkan melalui mode kompatibilitas. Teks pada halaman menjadi gambar.");
+    return saveBlob(rasterizedPdf.output("blob"), "gabungan.pdf");
   }
 
   async function splitPdf() {
