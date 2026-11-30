@@ -832,7 +832,13 @@ function DocumentToolsPage() {
     const merged = await PDFDocument.create();
     for (const item of pdfFiles) {
       const { file, rotation } = item;
-      const source = await PDFDocument.load(await file.arrayBuffer());
+      let source;
+      try {
+        source = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+      } catch (loadError) {
+        const message = loadError?.message || "format PDF tidak didukung";
+        throw new Error(`${file.name}: PDF tidak dapat dibaca untuk digabungkan (${message}).`);
+      }
       const pages = await merged.copyPages(source, source.getPageIndices());
       pages.forEach((page) => {
         if (rotation) page.setRotation(degrees((page.getRotation().angle + rotation) % 360));
