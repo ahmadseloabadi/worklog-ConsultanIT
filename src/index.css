@@ -7967,6 +7967,30 @@ button[aria-busy="true"]::before {
   visibility: visible;
 }
 
+/* Tooltip pada header pratinjau diarahkan ke bawah agar tidak terpotong batas viewport. */
+.document-preview-header button[data-tooltip]::after {
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  transform: translateY(-3px);
+}
+
+.document-preview-header button[data-tooltip]::before {
+  top: calc(100% + 3px);
+  right: 12px;
+  bottom: auto;
+  left: auto;
+  border-top-color: transparent;
+  border-bottom-color: #20352c;
+  transform: none;
+}
+
+.document-preview-header button[data-tooltip]:hover::after,
+.document-preview-header button[data-tooltip]:focus-visible::after {
+  transform: translateY(0);
+}
+
 .document-image-item .document-image-remove {
   position: absolute;
   right: 5px;
