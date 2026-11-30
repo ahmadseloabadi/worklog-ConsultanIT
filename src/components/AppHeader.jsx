@@ -243,7 +243,7 @@ export default function AppHeader() {
     <>
       <aside className={`workspace-sidebar${sidebarCollapsed ? " is-collapsed" : ""}`}>
         <Link to="/dashboard" className="brand-link" aria-label="Daily Worklog beranda">
-          <img src="/favicon.svg" alt="Logo Daily Worklog" srcset="" className="brand-symbol" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Logo Daily Worklog" className="brand-symbol" />
           <span className="brand-copy">
             <span className="brand-overline">CONSULTANT IT · WORKLOG</span>
             <strong>Daily Worklog</strong>
