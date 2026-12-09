@@ -466,6 +466,14 @@ export default function Dashboard() {
           <p className="page-subtitle">Pantau progres, kendala, dan laporan tertunda.</p>
         </div>
         <div className="dashboard-live-group">
+          <a
+            className="dashboard-consultant-button"
+            href="https://www.klikcoba.my.id/p/database-pegawai.html"
+            target="_blank"
+            rel="noreferrer"
+          >
+            CEK WEB KONSULTAN
+          </a>
           <div className="dashboard-live">
             <span />Data Google Sheets
             {refreshedAt && <small>Diperbarui {loadedAtFormatter.format(refreshedAt)}</small>}
