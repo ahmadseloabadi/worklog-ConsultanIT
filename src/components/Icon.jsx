@@ -50,6 +50,12 @@ const iconContent = {
       <path d="M5 17v3h14v-3" />
     </>
   ),
+  folder: (
+    <>
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+      <path d="M3 10h18" />
+    </>
+  ),
   documents: (
     <>
       <path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />

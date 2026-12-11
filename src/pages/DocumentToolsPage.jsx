@@ -18,6 +18,11 @@ const TOOLS = [
   { id: "pdf-to-word", title: "PDF to Word", description: "Ekstrak teks PDF ke dokumen Word.", icon: "pdfToWord", accept: ".pdf,application/pdf" },
   { id: "word-to-pdf", title: "Word to PDF", description: "Ubah teks dokumen Word menjadi PDF.", icon: "wordToPdf", accept: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
 ];
+const COMPRESSION_PRESETS = [
+  { id: "maximum", title: "Kompresi maksimal", description: "File lebih kecil, kualitas gambar lebih rendah.", quality: 35 },
+  { id: "recommended", title: "Direkomendasikan", description: "Seimbang antara ukuran file dan kualitas.", quality: 65 },
+  { id: "high-quality", title: "Kualitas tinggi", description: "Gambar lebih tajam, ukuran file cenderung lebih besar.", quality: 85 },
+];
 
 function getBaseName(name) {
   return name.replace(/\.[^.]+$/, "") || "dokumen";
@@ -50,6 +55,71 @@ function getOutputNameParts(name) {
 
 function sanitizeOutputName(value) {
   return value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "");
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let size = bytes / 1024;
+  let unitIndex = 0;
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex += 1;
+  }
+  return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(size)} ${units[unitIndex]}`;
+}
+
+async function createCompressionPreview(file, rotation, quality, shouldCancel = () => false) {
+  const originalBytes = new Uint8Array(await file.arrayBuffer());
+  const [{ jsPDF }, pdfjs] = await Promise.all([
+    import("jspdf"),
+    import("pdfjs-dist/legacy/build/pdf.mjs"),
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  const pdfDocument = await pdfjs.getDocument({ data: new Uint8Array(originalBytes) }).promise;
+  let pdf;
+  let firstPagePreview = "";
+
+  try {
+    for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+      if (shouldCancel()) return null;
+      const page = await pdfDocument.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1.5, rotation: page.rotate + rotation });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) throw new Error("Browser tidak dapat memproses halaman PDF.");
+      await page.render({ canvasContext: context, viewport, background: "#fff" }).promise;
+      const pageWidth = viewport.width / 1.5;
+      const pageHeight = viewport.height / 1.5;
+      const image = canvas.toDataURL("image/jpeg", quality / 100);
+      if (pageNumber === 1) firstPagePreview = image;
+      if (pageNumber === 1) pdf = new jsPDF({ unit: "pt", format: [pageWidth, pageHeight], compress: true });
+      else pdf.addPage([pageWidth, pageHeight]);
+      pdf.addImage(image, "JPEG", 0, 0, pageWidth, pageHeight, undefined, "FAST");
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } finally {
+    await pdfDocument.destroy();
+  }
+
+  if (!pdf) throw new Error("Tidak ada halaman yang dapat dikompresi.");
+  const compressedBlob = pdf.output("blob");
+  const reduced = compressedBlob.size < originalBytes.byteLength;
+  const preserveOriginal = !reduced && rotation === 0;
+  const blob = preserveOriginal
+    ? new Blob([originalBytes], { type: "application/pdf" })
+    : compressedBlob;
+
+  return {
+    blob,
+    firstPagePreview,
+    preserveOriginal,
+    reduced,
+    percent: Math.max(1, Math.round((1 - blob.size / originalBytes.byteLength) * 100)),
+  };
 }
 
 async function createFileThumbnail(file) {
@@ -206,6 +276,7 @@ function FileDropZone({
 }) {
   function handleDrop(event) {
     event.preventDefault();
+    event.stopPropagation();
     onDragStateChange(false);
     if (!disabled) onFiles(Array.from(event.dataTransfer.files || []));
   }
@@ -274,15 +345,21 @@ function DocumentToolsPage() {
   const [splitProgress, setSplitProgress] = useState({ current: 0, total: 0 });
   const [fileThumbnails, setFileThumbnails] = useState({});
   const [quality, setQuality] = useState(65);
+  const [compressionMode, setCompressionMode] = useState("recommended");
+  const [compressionPreview, setCompressionPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [savingOutput, setSavingOutput] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [output, setOutput] = useState(null);
+  const [operationPreview, setOperationPreview] = useState(null);
   const [outputBaseName, setOutputBaseName] = useState("");
   const [preview, setPreview] = useState(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const dragEnterCountRef = useRef(0);
+  const handleSelectedFilesRef = useRef(null);
   const imageListRef = useRef(images);
   const previewRequestRef = useRef(0);
   const previousToolRef = useRef(activeTool);
@@ -291,6 +368,33 @@ function DocumentToolsPage() {
   const currentTool = TOOLS.find((tool) => tool.id === activeTool);
   const activeFile = selectedFiles.find((item) => item.id === activeFileId) || selectedFiles[0] || null;
   const selectedFile = activeFile?.file || null;
+  const compressionPreviewKey = activeFile
+    ? `${activeFile.id}:${activeFile.rotation}:${quality}`
+    : "";
+  const currentCompressionPreview = compressionPreview?.key === compressionPreviewKey
+    ? compressionPreview
+    : null;
+  const operationPreviewKey = JSON.stringify({
+    tool: activeTool,
+    images: activeTool === "image" ? images.map(({ id, rotation }) => [id, rotation]) : null,
+    pdfFiles: activeTool === "merge" ? pdfFiles.map(({ id, rotation }) => [id, rotation]) : null,
+    file: activeTool !== "image" && activeTool !== "merge" && activeFile
+      ? [activeFile.id, activeFile.rotation]
+      : null,
+    splitPages: activeTool === "split"
+      ? splitPages.map(({ id, sourcePageIndex, rotation, selected }) => [id, sourcePageIndex, rotation, selected])
+      : null,
+  });
+  const currentOperationPreview = operationPreview?.key === operationPreviewKey
+    ? operationPreview
+    : null;
+  const canPreviewOperation = activeTool === "image"
+    ? images.length > 0
+    : activeTool === "merge"
+      ? pdfFiles.length >= 2
+      : activeTool === "split"
+        ? Boolean(selectedFile && !splitLoading && splitPages.some((page) => page.selected))
+        : Boolean(selectedFile);
   const fileThumbnailItems = activeTool === "merge"
     ? pdfFiles
     : activeTool === "split"
@@ -306,6 +410,17 @@ function DocumentToolsPage() {
     if (!output) return undefined;
     return () => URL.revokeObjectURL(output.url);
   }, [output]);
+
+  useEffect(() => {
+    if (!operationPreview?.result?.url) return undefined;
+    return () => URL.revokeObjectURL(operationPreview.result.url);
+  }, [operationPreview?.result?.url]);
+
+  useEffect(() => {
+    if (operationPreview && operationPreview.key !== operationPreviewKey) {
+      setOperationPreview(null);
+    }
+  }, [operationPreview?.key, operationPreviewKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -335,6 +450,42 @@ function DocumentToolsPage() {
       cancelled = true;
     };
   }, [activeTool, fileThumbnailKey]);
+
+  useEffect(() => {
+    if (activeTool !== "compress" || !selectedFile || !activeFile) {
+      setCompressionPreview(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const key = compressionPreviewKey;
+    setCompressionPreview({ key, status: "loading" });
+    const timeoutId = window.setTimeout(async () => {
+      try {
+        const result = await createCompressionPreview(
+          selectedFile,
+          activeFile.rotation,
+          quality,
+          () => cancelled
+        );
+        if (!cancelled && result) setCompressionPreview({ key, status: "ready", result });
+      } catch (previewError) {
+        if (!cancelled) {
+          console.error("Pratinjau kompresi gagal dihitung.", previewError);
+          setCompressionPreview({
+            key,
+            status: "error",
+            error: previewError.message || "Pratinjau kompresi tidak dapat dibuat.",
+          });
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [activeTool, selectedFile, activeFile?.id, activeFile?.rotation, quality, compressionPreviewKey]);
 
   useEffect(() => {
     if (!preview) return undefined;
@@ -443,13 +594,16 @@ function DocumentToolsPage() {
   }, [activeTool, navigate, toolId]);
 
   useEffect(() => {
-    if (!preview) return undefined;
+    if (!preview && !operationPreview) return undefined;
     function handlePreviewKeyDown(event) {
-      if (event.key === "Escape") closePreview();
+      if (event.key === "Escape") {
+        closePreview();
+        setOperationPreview((current) => current ? { ...current, isOpen: false } : current);
+      }
     }
     window.addEventListener("keydown", handlePreviewKeyDown);
     return () => window.removeEventListener("keydown", handlePreviewKeyDown);
-  }, [preview]);
+  }, [preview, operationPreview]);
 
   useEffect(() => {
     if (activeTool !== "image" || busy) return undefined;
@@ -756,6 +910,59 @@ function DocumentToolsPage() {
     }
   }
 
+  handleSelectedFilesRef.current = handleSelectedFiles;
+
+  function updateDraggingFiles(isDragging) {
+    if (!isDragging) dragEnterCountRef.current = 0;
+    setDraggingFiles(isDragging);
+  }
+
+  useEffect(() => {
+    function isFileDrag(event) {
+      return Array.from(event.dataTransfer?.types || []).includes("Files");
+    }
+
+    function handleDragEnter(event) {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      dragEnterCountRef.current += 1;
+      setDraggingFiles(true);
+    }
+
+    function handleDragOver(event) {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      if (!busy) event.dataTransfer.dropEffect = "copy";
+      setDraggingFiles(true);
+    }
+
+    function handleDragLeave(event) {
+      if (!isFileDrag(event)) return;
+      dragEnterCountRef.current = Math.max(0, dragEnterCountRef.current - 1);
+      if (dragEnterCountRef.current === 0) setDraggingFiles(false);
+    }
+
+    function handleDrop(event) {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      dragEnterCountRef.current = 0;
+      setDraggingFiles(false);
+      if (event.target instanceof Element && event.target.closest(".document-dropzone")) return;
+      handleSelectedFilesRef.current?.(Array.from(event.dataTransfer.files || []));
+    }
+
+    window.addEventListener("dragenter", handleDragEnter);
+    window.addEventListener("dragover", handleDragOver);
+    window.addEventListener("dragleave", handleDragLeave);
+    window.addEventListener("drop", handleDrop);
+    return () => {
+      window.removeEventListener("dragenter", handleDragEnter);
+      window.removeEventListener("dragover", handleDragOver);
+      window.removeEventListener("dragleave", handleDragLeave);
+      window.removeEventListener("drop", handleDrop);
+    };
+  }, [activeTool, busy]);
+
   function handleFileSelection(event) {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
@@ -927,48 +1134,17 @@ function DocumentToolsPage() {
 
   async function compressPdf() {
     if (!selectedFile) throw new Error("Pilih file PDF terlebih dahulu.");
-    const originalBytes = new Uint8Array(await selectedFile.arrayBuffer());
-    const [{ jsPDF }, pdfjs] = await Promise.all([
-      import("jspdf"),
-      import("pdfjs-dist/legacy/build/pdf.mjs"),
-    ]);
-    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-    const pdfDocument = await pdfjs.getDocument({ data: new Uint8Array(originalBytes) }).promise;
-    let pdf;
-    try {
-      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
-        const page = await pdfDocument.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: 1.5, rotation: page.rotate + activeFile.rotation });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Browser tidak dapat memproses halaman PDF.");
-        await page.render({ canvasContext: context, viewport, background: "#fff" }).promise;
-        const pageWidth = viewport.width / 1.5;
-        const pageHeight = viewport.height / 1.5;
-        if (pageNumber === 1) pdf = new jsPDF({ unit: "pt", format: [pageWidth, pageHeight], compress: true });
-        else pdf.addPage([pageWidth, pageHeight]);
-        pdf.addImage(canvas.toDataURL("image/jpeg", quality / 100), "JPEG", 0, 0, pageWidth, pageHeight, undefined, "FAST");
-        canvas.width = 0;
-        canvas.height = 0;
-      }
-    } finally {
-      await pdfDocument.destroy();
-    }
-    const rasterizedBlob = pdf.output("blob");
-    const reduced = rasterizedBlob.size < originalBytes.byteLength;
-    const preserveOriginal = !reduced && activeFile.rotation === 0;
-    const blob = preserveOriginal
-      ? new Blob([originalBytes], { type: "application/pdf" })
-      : rasterizedBlob;
-    const percent = Math.max(1, Math.round((1 - blob.size / originalBytes.byteLength) * 100));
-    setNotice(reduced
-      ? `Ukuran berkurang sekitar ${percent}%. Halaman diraster sehingga teks tidak dapat dipilih.`
-      : preserveOriginal
-        ? "Rasterisasi akan memperbesar ukuran file, jadi PDF asli dipertahankan tanpa perubahan."
+    const result = currentCompressionPreview?.status === "ready"
+      ? currentCompressionPreview.result
+      : await createCompressionPreview(selectedFile, activeFile.rotation, quality);
+    if (!result) throw new Error("Pratinjau kompresi belum siap. Coba lagi.");
+
+    setNotice(result.reduced
+      ? `Ukuran berkurang ${result.percent}%. Halaman diraster sehingga teks tidak dapat dipilih.`
+      : result.preserveOriginal
+        ? "Kualitas ini tidak mengecilkan file, jadi PDF asli dipertahankan tanpa perubahan."
         : "Rotasi diterapkan. Halaman diraster sehingga teks tidak dapat dipilih.");
-    return saveBlob(blob, `${getBaseName(selectedFile.name)}-compressed.pdf`);
+    return saveBlob(result.blob, `${getBaseName(selectedFile.name)}-compressed.pdf`);
   }
 
   async function convertPdfToWord() {
@@ -1011,7 +1187,11 @@ function DocumentToolsPage() {
     const word = new Document({ sections: [{ children }] });
     const blob = await Packer.toBlob(word);
     setNotice("Teks berhasil diekstrak. Tata letak asli PDF tidak dipertahankan.");
-    return saveBlob(blob, `${getBaseName(selectedFile.name)}.docx`);
+    const previewText = pageTexts.join("\n\n");
+    const result = saveBlob(blob, `${getBaseName(selectedFile.name)}.docx`);
+    result.previewText = previewText.slice(0, 20000);
+    result.previewTextTruncated = previewText.length > 20000;
+    return result;
   }
 
   async function convertWordToPdf() {
@@ -1056,20 +1236,58 @@ function DocumentToolsPage() {
     return saveBlob(new Blob([await generated.save()], { type: "application/pdf" }), `${getBaseName(selectedFile.name)}.pdf`);
   }
 
+  async function createCurrentToolOutput() {
+    if (activeTool === "image") return createImagePdf();
+    if (activeTool === "merge") return mergePdfs();
+    if (activeTool === "split") return splitPdf();
+    if (activeTool === "compress") return compressPdf();
+    if (activeTool === "pdf-to-word") return convertPdfToWord();
+    return convertWordToPdf();
+  }
+
+  async function previewCurrentTool() {
+    if (currentOperationPreview?.status === "ready") {
+      setOperationPreview((current) => current?.key === operationPreviewKey
+        ? { ...current, isOpen: true }
+        : current);
+      return;
+    }
+
+    const key = operationPreviewKey;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setOperationPreview({ key, status: "loading", isOpen: true });
+    try {
+      const result = await createCurrentToolOutput();
+      setOperationPreview({ key, status: "ready", result, isOpen: true });
+    } catch (previewError) {
+      console.error("Pratinjau hasil dokumen gagal dibuat.", previewError);
+      setOperationPreview({
+        key,
+        status: "error",
+        isOpen: true,
+        error: previewError.message || "Pratinjau hasil tidak dapat dibuat. Periksa file lalu coba lagi.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runCurrentTool() {
+    const cachedResult = currentOperationPreview?.status === "ready"
+      ? currentOperationPreview.result
+      : null;
     setBusy(true);
     setError("");
     setNotice("");
     setOutput(null);
     setOutputBaseName("");
+    setOperationPreview(null);
     try {
-      let result;
-      if (activeTool === "image") result = await createImagePdf();
-      else if (activeTool === "merge") result = await mergePdfs();
-      else if (activeTool === "split") result = await splitPdf();
-      else if (activeTool === "compress") result = await compressPdf();
-      else if (activeTool === "pdf-to-word") result = await convertPdfToWord();
-      else result = await convertWordToPdf();
+      const result = cachedResult
+        ? saveBlob(cachedResult.blob, cachedResult.name)
+        : await createCurrentToolOutput();
       setOutput(result);
       setOutputBaseName(getOutputNameParts(result.name).baseName);
       setNotice((current) => current || "Selesai. File diproses di browser Anda.");
@@ -1078,6 +1296,43 @@ function DocumentToolsPage() {
       setError(conversionError.message || "Dokumen tidak dapat diproses. Pastikan format file valid dan coba lagi.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveOutputToChosenFolder() {
+    if (!output || savingOutput) return;
+    setError("");
+    setNotice("");
+
+    if (typeof window.showSaveFilePicker !== "function") {
+      setError("Browser ini belum mendukung pemilihan folder. Gunakan tombol Unduh ke Downloads.");
+      return;
+    }
+
+    const extension = getOutputNameParts(output.name).extension.toLowerCase();
+    const fileName = `${sanitizeOutputName(outputBaseName) || "dokumen"}${extension}`;
+    const mimeType = output.blob.type || "application/octet-stream";
+
+    setSavingOutput(true);
+    try {
+      const fileHandle = await window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [{
+          description: `${extension.slice(1).toUpperCase() || "File"} file`,
+          accept: { [mimeType]: [extension] },
+        }],
+      });
+      const writable = await fileHandle.createWritable();
+      await writable.write(output.blob);
+      await writable.close();
+      setNotice(`File berhasil disimpan: ${fileHandle.name}`);
+    } catch (saveError) {
+      if (saveError.name !== "AbortError") {
+        console.error("File tidak dapat disimpan ke folder yang dipilih.", saveError);
+        setError(saveError.message || "File tidak dapat disimpan ke folder yang dipilih.");
+      }
+    } finally {
+      setSavingOutput(false);
     }
   }
 
@@ -1092,7 +1347,7 @@ function DocumentToolsPage() {
       dragging={draggingFiles}
       disabled={busy}
       onFiles={handleSelectedFiles}
-      onDragStateChange={setDraggingFiles}
+      onDragStateChange={updateDraggingFiles}
     />
   );
   const documentDropZone = (
@@ -1110,8 +1365,19 @@ function DocumentToolsPage() {
       dragging={draggingFiles}
       disabled={busy}
       onFiles={handleSelectedFiles}
-      onDragStateChange={setDraggingFiles}
+      onDragStateChange={updateDraggingFiles}
     />
+  );
+  const renderAddFilesButton = (inputRef, label) => (
+    <button
+      className="document-add-files-button"
+      type="button"
+      onClick={() => inputRef.current?.click()}
+      disabled={busy}
+    >
+      <Icon name="plus" size={15} />
+      {label}
+    </button>
   );
 
   return (
@@ -1135,6 +1401,16 @@ function DocumentToolsPage() {
               <p>{currentTool.description}</p>
             </div>
           </div>
+
+          {draggingFiles && (
+            <div className="document-page-drop-overlay" role="status" aria-live="polite">
+              <div>
+                <Icon name="plus" size={26} />
+                <strong>Lepaskan file di mana saja untuk menambahkan</strong>
+                <span>File akan ditambahkan ke {currentTool.title}.</span>
+              </div>
+            </div>
+          )}
 
           {activeTool === "image" ? (
             images.length === 0 ? imageDropZone : (
@@ -1252,12 +1528,13 @@ function DocumentToolsPage() {
                     </div>
                   </div>
                 )
-              ) : documentDropZone}
+              ) : selectedFiles.length === 0 ? documentDropZone : null}
               {activeTool === "split" ? (
                 <div className="document-file-board document-split-board">
                   <div className="document-file-list-heading">
                     <strong>{selectedFiles.length ? "File PDF" : "Belum ada file PDF"}</strong>
                     <span className="document-order-hint">Unggah satu atau beberapa PDF, lalu pilih file untuk mengatur halamannya.</span>
+                    {selectedFiles.length > 0 && renderAddFilesButton(fileInputRef, "Tambah file")}
                   </div>
                   {selectedFiles.length > 0 && (
                     <div className="document-split-sources">
@@ -1466,11 +1743,126 @@ function DocumentToolsPage() {
                 </div>
               )}
               {activeTool === "compress" && selectedFile && (
-                <label className="document-option-field document-quality-field">
-                  <span>Kualitas gambar: {quality}%</span>
-                  <input type="range" min="35" max="90" value={quality} onChange={(event) => setQuality(Number(event.target.value))} disabled={busy} />
-                  <small>Kualitas lebih rendah biasanya menghasilkan file lebih kecil. Halaman akan menjadi gambar.</small>
-                </label>
+                <section className="document-compression-panel" aria-label="Pengaturan kompresi">
+                  <div className="document-option-field document-quality-field">
+                    <span className="document-compression-heading">Pilih tingkat kompresi</span>
+                    <div className="document-compression-presets" role="radiogroup" aria-label="Tingkat kompresi">
+                      {COMPRESSION_PRESETS.map((preset) => (
+                        <label className={`document-compression-preset${compressionMode === preset.id ? " is-selected" : ""}`} key={preset.id}>
+                          <input
+                            type="radio"
+                            name="compression-quality"
+                            value={preset.id}
+                            checked={compressionMode === preset.id}
+                            onChange={() => {
+                              setCompressionMode(preset.id);
+                              setQuality(preset.quality);
+                            }}
+                            disabled={busy}
+                          />
+                          <span className="document-compression-preset-copy">
+                            <strong>{preset.title}</strong>
+                            <small>{preset.description}</small>
+                          </span>
+                          <span className="document-compression-preset-value">{preset.quality}%</span>
+                        </label>
+                      ))}
+                      <label className={`document-compression-preset${compressionMode === "custom" ? " is-selected" : ""}`}>
+                        <input
+                          type="radio"
+                          name="compression-quality"
+                          value="custom"
+                          checked={compressionMode === "custom"}
+                          onChange={() => setCompressionMode("custom")}
+                          disabled={busy}
+                        />
+                        <span className="document-compression-preset-copy">
+                          <strong>Kustom</strong>
+                          <small>Atur kualitas gambar sesuai kebutuhan.</small>
+                        </span>
+                        <span className="document-compression-preset-value">{compressionMode === "custom" ? `${quality}%` : "Atur"}</span>
+                      </label>
+                    </div>
+                    {compressionMode === "custom" && (
+                      <label className="document-custom-quality">
+                        <span>Kualitas gambar: <strong>{quality}%</strong></span>
+                        <input
+                          type="range"
+                          min="35"
+                          max="90"
+                          value={quality}
+                          onChange={(event) => setQuality(Number(event.target.value))}
+                          disabled={busy}
+                        />
+                        <small>Nilai lebih rendah biasanya menghasilkan file lebih kecil. Halaman PDF akan menjadi gambar.</small>
+                      </label>
+                    )}
+                  </div>
+
+                  <div className="document-compression-sizes" aria-live="polite">
+                    <div>
+                      <span>Ukuran file asli</span>
+                      <strong>{formatFileSize(selectedFile.size)}</strong>
+                    </div>
+                    <div>
+                      <span>Perkiraan ukuran hasil</span>
+                      <strong>
+                        {currentCompressionPreview?.status === "ready"
+                          ? formatFileSize(currentCompressionPreview.result.blob.size)
+                          : currentCompressionPreview?.status === "error"
+                            ? "Tidak tersedia"
+                            : "Menghitung..."}
+                      </strong>
+                    </div>
+                    {currentCompressionPreview?.status === "ready" && (
+                      <p className={currentCompressionPreview.result.reduced ? "is-smaller" : "is-not-smaller"}>
+                        {currentCompressionPreview.result.reduced
+                          ? `Berkurang sekitar ${currentCompressionPreview.result.percent}%`
+                          : currentCompressionPreview.result.preserveOriginal
+                            ? "Tidak lebih kecil; file asli akan dipertahankan"
+                            : "Ukuran tidak berkurang; rotasi tetap diterapkan"}
+                      </p>
+                    )}
+                    {currentCompressionPreview?.status === "error" && (
+                      <p className="is-preview-error" role="alert">{currentCompressionPreview.error}</p>
+                    )}
+                  </div>
+
+                  <div className="document-compression-preview">
+                    <div className="document-compression-preview-card">
+                      <span className="document-compression-preview-label">Sebelum</span>
+                      {fileThumbnails[activeFile.id]?.type === "pdf" && (
+                        <img src={fileThumbnails[activeFile.id].src} alt="Pratinjau halaman pertama PDF asli" />
+                      )}
+                      <strong>PDF asli</strong>
+                      <small>{formatFileSize(selectedFile.size)}</small>
+                    </div>
+                    <div className="document-compression-preview-card">
+                      <span className="document-compression-preview-label">Sesudah</span>
+                      {currentCompressionPreview?.status === "ready" && (
+                        <img
+                          src={currentCompressionPreview.result.preserveOriginal
+                            ? fileThumbnails[activeFile.id]?.src
+                            : currentCompressionPreview.result.firstPagePreview}
+                          alt="Pratinjau halaman pertama hasil kompresi"
+                        />
+                      )}
+                      {currentCompressionPreview?.status !== "ready" && (
+                        <span className="document-compression-preview-status">
+                          {currentCompressionPreview?.status === "error"
+                            ? "Pratinjau gagal dibuat"
+                            : "Menyiapkan pratinjau..."}
+                        </span>
+                      )}
+                      <strong>Hasil simulasi</strong>
+                      <small>
+                        {currentCompressionPreview?.status === "ready"
+                          ? formatFileSize(currentCompressionPreview.result.blob.size)
+                          : "Ukuran akan tampil di sini"}
+                      </small>
+                    </div>
+                  </div>
+                </section>
               )}
               {activeTool === "pdf-to-word" && (
                 <p className="document-conversion-note">Hanya teks yang dapat diekstrak. Tata letak dan gambar PDF tidak dipertahankan.</p>
@@ -1479,6 +1871,30 @@ function DocumentToolsPage() {
                 <p className="document-conversion-note">Teks akan dikonversi; gambar, tabel, dan tata letak Word tidak dipertahankan.</p>
               )}
             </>
+          )}
+
+          {activeTool !== "compress" && canPreviewOperation && (
+            <div className="document-operation-preview-action">
+              <button
+                type="button"
+                className="document-process-button"
+                onClick={() => void previewCurrentTool()}
+                disabled={busy}
+                aria-busy={currentOperationPreview?.status === "loading"}
+              >
+                <Icon name="eye" size={16} />
+                {currentOperationPreview?.status === "loading"
+                  ? "Menyusun pratinjau..."
+                  : currentOperationPreview?.status === "error"
+                    ? "Coba lagi pratinjau"
+                    : "Pratinjau hasil"}
+              </button>
+              <small>
+                {activeTool === "pdf-to-word"
+                  ? "Tampilkan teks yang akan diekstrak sebelum membuat dokumen Word."
+                  : "Periksa hasil PDF terlebih dahulu. Pratinjau ini dipakai ulang saat Anda memproses file."}
+              </small>
+            </div>
           )}
 
           {error && <p className="document-message is-error" role="alert">{error}</p>}
@@ -1503,8 +1919,18 @@ function DocumentToolsPage() {
                   href={output.url}
                   download={`${sanitizeOutputName(outputBaseName) || "dokumen"}${getOutputNameParts(output.name).extension}`}
                 >
-                  <Icon name="download" size={17} /> Unduh
+                  <Icon name="download" size={17} /> Unduh ke Downloads
                 </a>
+                <button
+                  type="button"
+                  className="document-download-button document-save-location-button"
+                  onClick={() => void saveOutputToChosenFolder()}
+                  disabled={savingOutput}
+                  aria-busy={savingOutput}
+                >
+                  <Icon name="folder" size={17} />
+                  {savingOutput ? "Menyimpan..." : "Pilih folder"}
+                </button>
               </>
             )}
             <button
@@ -1519,7 +1945,9 @@ function DocumentToolsPage() {
                     ? pdfFiles.length < 2
                     : activeTool === "split"
                       ? !selectedFile || splitLoading || !splitPages.some((page) => page.selected)
-                      : !selectedFile
+                      : activeTool === "compress"
+                        ? !selectedFile || !currentCompressionPreview || currentCompressionPreview.status === "loading"
+                        : !selectedFile
               )}
             >
               {busy ? "Memproses..." : currentTool.title}
@@ -1583,6 +2011,61 @@ function DocumentToolsPage() {
                   <pre className="document-preview-word" style={{ transform: `rotate(${preview.rotation}deg)` }}>
                     {preview.text || "Dokumen ini tidak memiliki teks yang dapat ditampilkan."}
                   </pre>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+      {operationPreview && operationPreview.isOpen !== false && (
+        <div className="document-preview-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) {
+            setOperationPreview((current) => current ? { ...current, isOpen: false } : current);
+          }
+        }}>
+          <section className="document-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="document-operation-preview-title">
+            <header className="document-preview-header">
+              <div>
+                <p className="form-kicker">PRATINJAU HASIL</p>
+                <h2 id="document-operation-preview-title">
+                  {operationPreview.status === "ready" ? operationPreview.result.name : currentTool.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="document-preview-close"
+                onClick={() => setOperationPreview((current) => current ? { ...current, isOpen: false } : current)}
+                aria-label="Tutup pratinjau hasil"
+                title="Tutup pratinjau hasil"
+              >
+                <Icon name="close" size={20} />
+              </button>
+            </header>
+            <div className="document-preview-content document-operation-preview-content">
+              {operationPreview.status === "loading" ? (
+                <p className="document-preview-state" role="status">Menyusun hasil untuk pratinjau...</p>
+              ) : operationPreview.status === "error" ? (
+                <p className="document-preview-state is-error" role="alert">{operationPreview.error}</p>
+              ) : (
+                <>
+                  <p className="document-operation-preview-size">
+                    {operationPreview.result.name} · {formatFileSize(operationPreview.result.blob.size)}
+                  </p>
+                  {operationPreview.result.previewText !== undefined ? (
+                    <div className="document-operation-preview-text-wrap">
+                      <p className="document-preview-note">
+                        Pratinjau teks hasil ekstraksi. Tata letak asli PDF tidak dipertahankan.
+                        {operationPreview.result.previewTextTruncated && " Teks dipotong untuk pratinjau."}
+                      </p>
+                      <pre className="document-preview-word">{operationPreview.result.previewText || "Tidak ada teks yang dapat ditampilkan."}</pre>
+                    </div>
+                  ) : (
+                    <iframe
+                      className="document-preview-pdf"
+                      src={operationPreview.result.url}
+                      title={`Pratinjau hasil ${operationPreview.result.name}`}
+                    />
+                  )}
                 </>
               )}
             </div>
