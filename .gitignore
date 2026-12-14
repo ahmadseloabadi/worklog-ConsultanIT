@@ -10,3 +10,10 @@ dist
 worklog-service-*.json
 *service-account*.json
 *.pem
+/skills/
+/skills-lock.json
+/data/skills/
+# Skill manager folders (local only)
+/.*/
+!/.github/
+!/.github/**
