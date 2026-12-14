@@ -17,3 +17,4 @@ worklog-service-*.json
 /.*/
 !/.github/
 !/.github/**
+docs
