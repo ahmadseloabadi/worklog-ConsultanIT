@@ -14,3 +14,10 @@ createRoot(document.getElementById("root")).render(
     </BrowserRouter>
   </StrictMode>
 );
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    const baseUrl = window.location.origin + import.meta.env.BASE_URL;
+    navigator.serviceWorker.register(`${baseUrl}sw.js`).catch(() => {});
+  });
+}
