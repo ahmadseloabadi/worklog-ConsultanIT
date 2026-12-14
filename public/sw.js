@@ -1,5 +1,16 @@
 const CACHE_VERSION = "daily-worklog-v1";
+const CACHE_PREFIX = "daily-worklog-";
 const APP_SHELL = ["/", "index.html", "manifest.webmanifest", "icon-192.svg", "icon-512.svg", "favicon.svg"];
+const STATIC_DESTINATIONS = new Set([
+  "audio",
+  "font",
+  "image",
+  "manifest",
+  "script",
+  "style",
+  "video",
+  "worker",
+]);
 
 function isBypassedRequest(request, url) {
   if (request.method !== "GET" || url.origin !== self.location.origin) return true;
@@ -25,6 +36,7 @@ self.addEventListener("activate", (event) => {
         Promise.all(
           cacheNames
             .filter((cacheName) => cacheName !== CACHE_VERSION)
+            .filter((cacheName) => cacheName.startsWith(CACHE_PREFIX))
             .map((cacheName) => caches.delete(cacheName))
         )
       )
@@ -45,17 +57,23 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (!STATIC_DESTINATIONS.has(request.destination)) return;
+
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
+    caches.match(request).then(async (cachedResponse) => {
       if (cachedResponse) return cachedResponse;
 
-      return fetch(request).then((response) => {
-        if (!response.ok) return response;
+      const response = await fetch(request);
+      if (!response.ok) return response;
 
-        const responseToCache = response.clone();
-        caches.open(CACHE_VERSION).then((cache) => cache.put(request, responseToCache));
-        return response;
-      });
+      try {
+        const cache = await caches.open(CACHE_VERSION);
+        await cache.put(request, response.clone());
+      } catch {
+        // A cache write failure must not turn a successful asset request into a failure.
+      }
+
+      return response;
     })
   );
 });
