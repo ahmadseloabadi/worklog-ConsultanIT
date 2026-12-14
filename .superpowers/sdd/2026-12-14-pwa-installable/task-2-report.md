@@ -35,6 +35,12 @@ Implemented only Task 2 from the PWA installability plan. Task 1's manifest and 
 
 ## Round 1 Fix Report
 
+## Final review fix report
+
+- Restricted the static runtime lookup to the versioned app cache `daily-worklog-v1` by opening that cache before `match`.
+- No PNGs or dependencies were added.
+- Verification: `node --check public/sw.js` and `npm run build` passed.
+
 ### Reviewer findings addressed
 
 1. Activation cleanup now deletes only cache names beginning with `daily-worklog-`, preserving unrelated origin caches.

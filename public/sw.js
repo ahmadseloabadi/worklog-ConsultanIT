@@ -60,20 +60,21 @@ self.addEventListener("fetch", (event) => {
   if (!STATIC_DESTINATIONS.has(request.destination)) return;
 
   event.respondWith(
-    caches.match(request).then(async (cachedResponse) => {
-      if (cachedResponse) return cachedResponse;
+    caches.open(CACHE_VERSION).then((cache) =>
+      cache.match(request).then(async (cachedResponse) => {
+        if (cachedResponse) return cachedResponse;
 
-      const response = await fetch(request);
-      if (!response.ok) return response;
+        const response = await fetch(request);
+        if (!response.ok) return response;
 
-      try {
-        const cache = await caches.open(CACHE_VERSION);
-        await cache.put(request, response.clone());
-      } catch {
-        // A cache write failure must not turn a successful asset request into a failure.
-      }
+        try {
+          await cache.put(request, response.clone());
+        } catch {
+          // A cache write failure must not turn a successful asset request into a failure.
+        }
 
-      return response;
-    })
+        return response;
+      })
+    )
   );
 });
