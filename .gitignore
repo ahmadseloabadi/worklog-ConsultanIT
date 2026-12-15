@@ -18,3 +18,5 @@ worklog-service-*.json
 !/.github/
 !/.github/**
 docs
+/src/lib/notesTodosBoard.test.js
+/src/lib/navigation.test.js

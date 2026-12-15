@@ -7,6 +7,7 @@ import { readGoogleSettings } from "@/lib/googleSettings";
 import Icon from "@/components/Icon";
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
+import { reportEntryPath } from "@/lib/navigation";
 
 const sidebarCountCache = new Map();
 const SIDEBAR_COUNT_CACHE_MS = 15_000;
@@ -37,7 +38,7 @@ export default function AppHeader() {
     workspaceLinks.some((item) => item.path === pathname)
   );
   const [activitiesOpen, setActivitiesOpen] = useState(
-    pathname === "/laporan baru" ||
+    pathname === reportEntryPath ||
     pathname === "/pending"
   );
   const [documentToolsOpen, setDocumentToolsOpen] = useState(pathname.startsWith("/document-tools"));
@@ -52,7 +53,7 @@ export default function AppHeader() {
   const userKey = session?.user?.email?.toLowerCase() || session?.user?.id || "";
   const documentToolTitle = documentToolLinks.find((tool) => pathname === `/document-tools/${tool.id}`)?.title;
   const pageTitle = documentToolTitle || ({
-    "/laporan baru": "Laporan baru",
+    [reportEntryPath]: "Laporan baru",
     "/pending": "Laporan tertunda",
     "/dashboard": "Dashboard",
     "/notes": "Catatan",
@@ -90,7 +91,7 @@ export default function AppHeader() {
 
   useEffect(() => {
     if (
-      pathname === "/laporan baru" ||
+      pathname === reportEntryPath ||
       pathname === "/pending"
     ) setActivitiesOpen(true);
   }, [pathname]);
@@ -298,7 +299,7 @@ export default function AppHeader() {
               </div>
             )}
           </div>
-          <div className={`nav-group${pathname === "/laporan baru" || pathname === "/pending" ? " has-active-child" : ""}`}>
+          <div className={`nav-group${pathname === reportEntryPath || pathname === "/pending" ? " has-active-child" : ""}`}>
             <button
               type="button"
               className="nav-link nav-group-toggle"
@@ -315,7 +316,7 @@ export default function AppHeader() {
             </button>
             {activitiesOpen && (
               <div className="nav-submenu" id="activity-submenu">
-                <NavLink aria-label={`Input laporan, ${draftCount ?? "jumlah tidak diketahui"} draft sementara`} data-tooltip={sidebarCollapsed ? "Input laporan" : undefined} end to="/laporan baru" className={({ isActive }) => `nav-link${isActive ? " is-active" : ""}`}>
+                <NavLink aria-label={`Input laporan, ${draftCount ?? "jumlah tidak diketahui"} draft sementara`} data-tooltip={sidebarCollapsed ? "Input laporan" : undefined} end to={reportEntryPath} className={({ isActive }) => `nav-link${isActive ? " is-active" : ""}`}>
                   <Icon name="plus" className="sidebar-subnav-marker" size={16} />
                   <span>Input laporan</span>
                   <span className="nav-badge" aria-label={`${draftCount ?? "tidak diketahui"} draft sementara`}>

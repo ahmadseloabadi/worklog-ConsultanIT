@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import HomePage from "@/pages/HomePage";
 import LoadingScreen from "@/components/LoadingScreen";
+import { reportEntryPath } from "@/lib/navigation";
 
 // Halaman lain dimuat saat dibuka agar bundel awal kecil.
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
@@ -20,6 +21,7 @@ export default function App() {
     <Suspense fallback={<LoadingScreen />}>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path={reportEntryPath} element={<HomePage />} />
         <Route path="/pending" element={<PendingPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/notes" element={<NotesTodosPage />} />
