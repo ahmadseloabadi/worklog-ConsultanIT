@@ -42,3 +42,20 @@ Implemented and committed as `feat: present notes as responsive cards`.
 - `npm run build` â€” exit 0; Vite transformed 1043 modules and generated the production build.
 - `node --test src/lib/notesTodosBoard.test.js` â€” 1 passed, 0 failed.
 - `git diff --check` â€” passed before commit.
+
+## Fix Round 2
+
+### Review finding
+
+> The focus selector searches the whole editor and can focus a hidden input inside the collapsed Kustomisasi form details.
+
+### Fix
+
+- Scoped the first-control lookup to `form input, form textarea, form select`, so only the actual note/task form can receive initial focus.
+- Preserved editor scrolling, reduced-motion handling, and the existing persistence flows.
+
+### Verification
+
+- `npm run build` — passed; Vite transformed 1043 modules and generated the production build and legal-page SPA entries.
+- `node --test src/lib/notesTodosBoard.test.js` — 1 passed, 0 failed.
+- `git diff --check` — passed.

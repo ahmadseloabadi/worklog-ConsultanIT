@@ -175,7 +175,7 @@ export default function NotesTodosPage() {
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });
-      const firstControl = editor.querySelector("input, textarea, select");
+      const firstControl = editor.querySelector("form input, form textarea, form select");
       (firstControl || editor).focus({ preventScroll: true });
     });
   }
