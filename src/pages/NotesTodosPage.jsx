@@ -163,6 +163,12 @@ export default function NotesTodosPage() {
     setMessage(null);
   }
 
+  function startNewItem() {
+    setEditing(null);
+    setValues({});
+    setMessage(null);
+  }
+
   async function handleDelete(item) {
     if (!session?.user?.email) return;
     setBusyItem(item.id);
@@ -423,7 +429,14 @@ export default function NotesTodosPage() {
                     <span className="summary-eyebrow">Tersimpan di spreadsheet</span>
                     <h2>{type === "notes" ? "Catatan Anda" : "Papan tugas"}</h2>
                   </div>
-                  <span className="notes-count">{items.length}</span>
+                  {type === "notes" ? (
+                    <div className="notes-list-toolbar">
+                      <span className="notes-count" aria-label={`${items.length} catatan`}>{items.length}</span>
+                      <button type="button" className="submit-button notes-add-button" onClick={startNewItem}>
+                        <Icon name="plus" size={15} /> Tambah catatan
+                      </button>
+                    </div>
+                  ) : <span className="notes-count">{items.length}</span>}
                 </div>
                 {loading ? (
                   <div className="state-panel" role="status">Memuat data...</div>
@@ -446,11 +459,13 @@ export default function NotesTodosPage() {
                           {item.dueDate && <span className="notes-item-date">Jatuh tempo {item.dueDate}</span>}
                         </div>
                         <div className="notes-item-actions">
-                          <button type="button" className="notes-icon-button" onClick={() => startEditing(item)} aria-label={`Edit ${item.title}`} title="Edit">
+                          <button type="button" className="notes-icon-button" onClick={() => startEditing(item)} aria-label={`Edit ${item.title || "catatan"}`} title="Edit">
                             <Icon name="edit" size={16} />
+                            <span className="notes-action-label">Edit</span>
                           </button>
-                          <button type="button" className="notes-icon-button is-danger" onClick={() => handleDelete(item)} disabled={busyItem === item.id} aria-label={`Hapus ${item.title}`} title="Hapus">
+                          <button type="button" className="notes-icon-button is-danger" onClick={() => handleDelete(item)} disabled={busyItem === item.id} aria-label={`Hapus ${item.title || "catatan"}`} title="Hapus">
                             <Icon name="trash" size={16} />
+                            <span className="notes-action-label">Hapus</span>
                           </button>
                         </div>
                       </article>
