@@ -3,7 +3,9 @@ import { getSheetsClient } from "@/lib/googleClient";
 export const NOTES_TODOS_SPREADSHEET_ID = "1BLIZ5YU5GaOZrTiRzjMJVb1Pe33gep3QRUBmTDid5mo";
 const HEADER = ["ID", "Akun Gmail", "Judul", "Dibuat", "Diperbarui", "Data"];
 const ALLOWED_TYPES = new Set(["text", "textarea", "date", "select", "checkbox"]);
-export const TODO_STATUSES = ["Belum dimulai", "Sedang dikerjakan", "Selesai"];
+export const DEFAULT_NOTE_CATEGORIES = ["Penting", "Pribadi", "Lainnya"];
+export const DEFAULT_TODO_STATUSES = ["Belum dimulai", "Sedang dikerjakan", "Selesai"];
+export const TODO_STATUSES = DEFAULT_TODO_STATUSES;
 
 export const DEFAULT_FIELDS = {
   notes: [
@@ -140,6 +142,25 @@ function cleanFields(fields) {
   });
 }
 
+function cleanLabels(labels, fallback, label) {
+  const clean = [...new Set((Array.isArray(labels) ? labels : fallback)
+    .map((value) => String(value || "").trim())
+    .filter(Boolean))].slice(0, 20);
+  if (!clean.length) throw new Error(`${label} harus memiliki minimal satu pilihan.`);
+  return clean;
+}
+
+function parseSchema(raw, type) {
+  const parsed = parsePayload(raw, DEFAULT_FIELDS[type]);
+  const schema = Array.isArray(parsed) ? { fields: parsed } : parsed;
+  const fields = cleanFields(schema?.fields || DEFAULT_FIELDS[type]);
+  return {
+    fields,
+    categories: cleanLabels(schema?.categories, DEFAULT_NOTE_CATEGORIES, "Kategori"),
+    statuses: cleanLabels(schema?.statuses, DEFAULT_TODO_STATUSES, "Status To Do"),
+  };
+}
+
 function getSummary(fields, values) {
   const field = fields.find(
     (candidate) => ["text", "textarea", "select"].includes(candidate.type) && values[candidate.id]
@@ -163,7 +184,12 @@ export async function loadNotesTodos(email, type, spreadsheetId) {
   const schemaRow = rows.find(
     (row) => row[0] === "__FORM_SCHEMA__" && String(row[1] || "").trim().toLowerCase() === owner
   );
-  const fields = schemaRow ? cleanFields(parsePayload(schemaRow[5], DEFAULT_FIELDS[type])) : DEFAULT_FIELDS[type];
+  const schema = schemaRow ? parseSchema(schemaRow[5], type) : {
+    fields: DEFAULT_FIELDS[type],
+    categories: DEFAULT_NOTE_CATEGORIES,
+    statuses: DEFAULT_TODO_STATUSES,
+  };
+  const fields = schema.fields;
   const items = rows.flatMap((row) => {
     const rowEmail = String(row[1] || "").trim().toLowerCase();
     if (!row[0] || row[0] === "__FORM_SCHEMA__" || rowEmail !== owner) return [];
@@ -177,19 +203,22 @@ export async function loadNotesTodos(email, type, spreadsheetId) {
       dueDate: getDueDate(fields, values),
       values,
       done: Boolean(values.__done),
-      status: TODO_STATUSES.includes(values.__status)
+      status: schema.statuses.includes(values.__status)
         ? values.__status
-        : values.__done ? "Selesai" : TODO_STATUSES[0],
+        : values.__done ? schema.statuses[schema.statuses.length - 1] : schema.statuses[0],
+      category: schema.categories.includes(values.__category) ? values.__category : schema.categories[0],
       calendarEvent: values.__calendarEvent || null,
       createdAt: row[3] || "",
       updatedAt: row[4] || "",
     }];
   });
-  return { fields, items };
+  return { fields, items, categories: schema.categories, statuses: schema.statuses };
 }
 
-export async function saveNotesTodosFields(email, type, spreadsheetId, fields) {
+export async function saveNotesTodosFields(email, type, spreadsheetId, fields, preferences = {}) {
   const clean = cleanFields(fields);
+  const categories = cleanLabels(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori");
+  const statuses = cleanLabels(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
   const { sheets, name } = await ensureSheet(email, { type, spreadsheetId });
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId,
@@ -212,24 +241,31 @@ export async function saveNotesTodosFields(email, type, spreadsheetId, fields) {
         "Form kustom",
         "",
         new Date().toISOString(),
-        JSON.stringify(clean),
+        JSON.stringify({ fields: clean, categories, statuses }),
       ]],
     },
   });
   return clean;
 }
 
-export async function saveNotesTodosItem(email, type, spreadsheetId, fields, values, previous) {
+export async function saveNotesTodosItem(email, type, spreadsheetId, fields, values, previous, preferences = {}) {
   const cleanFieldsList = cleanFields(fields);
+  const categories = cleanLabels(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori");
+  const statuses = cleanLabels(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
   const cleanValues = Object.fromEntries(
     cleanFieldsList.map((field) => [field.id, values[field.id] ?? (field.type === "checkbox" ? false : "")])
   );
   if (type === "todos") {
-    const status = TODO_STATUSES.includes(values.__status)
+    const status = statuses.includes(values.__status)
       ? values.__status
-      : previous?.status || (previous?.done ? "Selesai" : TODO_STATUSES[0]);
+      : previous?.status || (previous?.done ? statuses[statuses.length - 1] : statuses[0]);
     cleanValues.__status = status;
     cleanValues.__done = status === "Selesai";
+  }
+  if (type === "notes") {
+    cleanValues.__category = categories.includes(values.__category)
+      ? values.__category
+      : previous?.category || categories[0];
   }
   if (previous?.calendarEvent) cleanValues.__calendarEvent = previous.calendarEvent;
   const now = new Date().toISOString();
@@ -239,6 +275,8 @@ export async function saveNotesTodosItem(email, type, spreadsheetId, fields, val
     dueDate: getDueDate(cleanFieldsList, cleanValues),
     values: cleanValues,
     done: Boolean(cleanValues.__done),
+    status: type === "todos" ? cleanValues.__status : undefined,
+    category: type === "notes" ? cleanValues.__category : undefined,
     calendarEvent: cleanValues.__calendarEvent || null,
     createdAt: previous?.createdAt || now,
     updatedAt: now,

@@ -6,8 +6,9 @@ import Icon from "@/components/Icon";
 import { createCalendarEvent, updateCalendarEvent } from "@/lib/googleClient";
 import {
   DEFAULT_FIELDS,
+  DEFAULT_NOTE_CATEGORIES,
+  DEFAULT_TODO_STATUSES,
   NOTES_TODOS_SPREADSHEET_ID,
-  TODO_STATUSES,
   deleteNotesTodosItem,
   loadNotesTodos,
   saveNotesTodosFields,
@@ -49,11 +50,128 @@ function calendarPayload(item, fields) {
   };
 }
 
+function formatNoteDate(value) {
+  if (!value) return "Belum ada pembaruan";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Belum ada pembaruan";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+function CustomizationModal({
+  type,
+  fields,
+  categories,
+  statuses,
+  settingsTab,
+  setSettingsTab,
+  setCategories,
+  setStatuses,
+  updateField,
+  moveField,
+  setFields,
+  handleSaveFields,
+  saving,
+  onClose,
+}) {
+  const choices = type === "notes" ? categories : statuses;
+  const setChoices = type === "notes" ? setCategories : setStatuses;
+  const label = type === "notes" ? "kategori" : "status";
+
+  function updateChoice(index, value) {
+    setChoices((current) => current.map((choice, choiceIndex) => choiceIndex === index ? value : choice));
+  }
+
+  return (
+    <div className="workspace-editor-backdrop workspace-settings-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="workspace-settings-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-settings-title">
+        <header className="workspace-settings-header">
+          <div>
+            <span className="summary-eyebrow">Pengaturan workspace</span>
+            <h2 id="workspace-settings-title">Kustomisasi {type === "notes" ? "Catatan" : "To Do"}</h2>
+            <p>Atur {label} dan struktur form secara terpisah.</p>
+          </div>
+          <button type="button" className="notes-icon-button" onClick={onClose} aria-label="Tutup kustomisasi" title="Tutup">
+            <Icon name="close" size={18} />
+          </button>
+        </header>
+        <div className="notes-settings-tabs" role="tablist" aria-label="Jenis kustomisasi">
+          <button type="button" className={settingsTab === "taxonomy" ? "is-active" : ""} onClick={() => setSettingsTab("taxonomy")} role="tab" aria-selected={settingsTab === "taxonomy"}>
+            <Icon name="notes" size={15} /> {type === "notes" ? "Kategori" : "Status papan"}
+          </button>
+          <button type="button" className={settingsTab === "fields" ? "is-active" : ""} onClick={() => setSettingsTab("fields")} role="tab" aria-selected={settingsTab === "fields"}>
+            <Icon name="settings" size={15} /> Struktur form
+          </button>
+        </div>
+        {settingsTab === "taxonomy" ? (
+          <div className="workspace-taxonomy-panel">
+            <div className="workspace-settings-section-heading">
+              <div>
+                <strong>Daftar {label}</strong>
+                <span>{type === "notes" ? "Kelompokkan catatan agar lebih mudah ditemukan." : "Setiap status menjadi satu bilah pada papan."}</span>
+              </div>
+              <button type="button" className="submit-button" onClick={() => setChoices((current) => [...current, `${type === "notes" ? "Kategori" : "Status"} baru`])} disabled={choices.length >= 20}>
+                <Icon name="plus" size={15} /> Tambah {label}
+              </button>
+            </div>
+            <div className="workspace-taxonomy-list">
+              {choices.map((choice, index) => (
+                <div className="workspace-taxonomy-row" key={`${choice}-${index}`}>
+                  <span className="workspace-taxonomy-order">{index + 1}</span>
+                  <input className="field-control" value={choice} onChange={(event) => updateChoice(index, event.target.value)} aria-label={`${label} ${index + 1}`} />
+                  <button type="button" className="notes-icon-button is-danger" onClick={() => setChoices((current) => current.filter((_, choiceIndex) => choiceIndex !== index))} disabled={choices.length <= 1} aria-label={`Hapus ${label} ${choice}`} title={`Hapus ${label}`}>
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <p className="workspace-settings-note">Jika {label} yang dihapus masih memiliki data, data aman dan ditampilkan pada {type === "notes" ? "kategori pertama" : "status pertama"}. Buka lalu simpan item untuk menetapkan perpindahan secara permanen.</p>
+            <button type="button" className="submit-button workspace-settings-save" onClick={handleSaveFields} disabled={saving}>
+              {saving ? "Menyimpan..." : `Simpan ${label}`}
+            </button>
+          </div>
+        ) : (
+          <div className="workspace-fields-panel">
+            <div className="workspace-settings-section-heading">
+              <div>
+                <strong>Struktur form</strong>
+                <span>Atur nama, tipe, urutan, dan field wajib.</span>
+              </div>
+              <button type="button" className="clear-form-button" onClick={() => setFields((current) => current.length >= 20 ? current : [...current, { id: createFieldId(), label: "Field baru", type: "text", required: false }])} disabled={fields.length >= 20}>
+                <Icon name="plus" size={15} /> Tambah field
+              </button>
+            </div>
+            <div className="workspace-fields-list">
+              {fields.map((field, index) => (
+                <div className="notes-field-config" key={field.id}>
+                  <label><span>Nama field</span><input className="field-control" value={field.label} onChange={(event) => updateField(field.id, { label: event.target.value })} maxLength={60} /></label>
+                  <label><span>Tipe</span><select className="field-control" value={field.type} onChange={(event) => updateField(field.id, { type: event.target.value, options: event.target.value === "select" ? field.options || ["Pilihan 1"] : field.options })}>{FIELD_TYPES.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+                  {field.type === "select" && <label className="notes-field-options"><span>Pilihan (pisahkan dengan koma)</span><input className="field-control" value={(field.options || []).join(", ")} onChange={(event) => updateField(field.id, { options: event.target.value.split(",").map((option) => option.trim()) })} /></label>}
+                  <label className="notes-required"><input type="checkbox" checked={field.required} onChange={(event) => updateField(field.id, { required: event.target.checked })} /> Wajib</label>
+                  <div className="notes-field-actions"><button type="button" className="text-button" onClick={() => moveField(index, -1)} disabled={index === 0} aria-label="Pindah ke atas">↑</button><button type="button" className="text-button" onClick={() => moveField(index, 1)} disabled={index === fields.length - 1} aria-label="Pindah ke bawah">↓</button><button type="button" className="text-button" onClick={() => setFields((current) => current.filter((entry) => entry.id !== field.id))}>Hapus</button></div>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="submit-button workspace-settings-save" onClick={handleSaveFields} disabled={saving}>{saving ? "Menyimpan..." : "Simpan struktur form"}</button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export default function NotesTodosPage() {
   const { data: session, status } = useSession();
   const { pathname } = useLocation();
   const type = pathname === "/todos" ? "todos" : "notes";
   const [fields, setFields] = useState(DEFAULT_FIELDS.notes);
+  const [categories, setCategories] = useState(DEFAULT_NOTE_CATEGORIES);
+  const [statuses, setStatuses] = useState(DEFAULT_TODO_STATUSES);
   const [items, setItems] = useState([]);
   const [values, setValues] = useState({});
   const [editing, setEditing] = useState(null);
@@ -62,24 +180,40 @@ export default function NotesTodosPage() {
   const [busyItem, setBusyItem] = useState("");
   const [draggedItemId, setDraggedItemId] = useState("");
   const [dragOverStatus, setDragOverStatus] = useState("");
+  const [dragOverCategory, setDragOverCategory] = useState("");
   const [message, setMessage] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [settingsPanel, setSettingsPanel] = useState("");
+  const [settingsTab, setSettingsTab] = useState("fields");
   const editorRef = useRef(null);
 
   const titleField = useMemo(
     () => fields.find((field) => field.type !== "checkbox"),
     [fields]
   );
+  const noteSummary = useMemo(() => {
+    const latest = [...items]
+      .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))[0];
+    return {
+      total: items.length,
+      withDetails: items.filter((item) => Object.values(item.values || {}).some((value) => value !== "" && value !== false && value !== undefined)).length,
+      latestTitle: latest?.title || "Belum ada catatan",
+      latestDate: formatNoteDate(latest?.updatedAt || latest?.createdAt),
+    };
+  }, [items]);
 
   useEffect(() => {
     let cancelled = false;
     const email = session?.user?.email;
     setItems([]);
     setFields(DEFAULT_FIELDS[type]);
+    setCategories(DEFAULT_NOTE_CATEGORIES);
+    setStatuses(DEFAULT_TODO_STATUSES);
     setValues({});
     setEditing(null);
     setMessage(null);
     setEditorOpen(false);
+    setSettingsPanel("");
     if (!email) return undefined;
 
     async function load() {
@@ -88,6 +222,8 @@ export default function NotesTodosPage() {
         const result = await loadNotesTodos(email, type, NOTES_TODOS_SPREADSHEET_ID);
         if (cancelled) return;
         setFields(result.fields);
+        setCategories(result.categories || DEFAULT_NOTE_CATEGORIES);
+        setStatuses(result.statuses || DEFAULT_TODO_STATUSES);
         setItems(result.items);
       } catch (error) {
         if (!cancelled) setMessage({ type: "error", text: error.message || "Data tidak dapat dimuat." });
@@ -119,7 +255,7 @@ export default function NotesTodosPage() {
     setSaving(true);
     setMessage(null);
     try {
-      const saved = await saveNotesTodosFields(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields);
+      const saved = await saveNotesTodosFields(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields, { categories, statuses });
       setFields(saved);
       setMessage({ type: "success", text: "Struktur form kustom berhasil disimpan." });
     } catch (error) {
@@ -139,7 +275,7 @@ export default function NotesTodosPage() {
     setSaving(true);
     setMessage(null);
     try {
-      const savedFields = await saveNotesTodosFields(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields);
+      const savedFields = await saveNotesTodosFields(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields, { categories, statuses });
       setFields(savedFields);
       const item = await saveNotesTodosItem(
         session.user.email,
@@ -147,7 +283,8 @@ export default function NotesTodosPage() {
         NOTES_TODOS_SPREADSHEET_ID,
         savedFields,
         values,
-        editing
+        editing,
+        { categories, statuses }
       );
       setItems((current) => editing
         ? current.map((existing) => existing.id === item.id ? item : existing)
@@ -165,13 +302,18 @@ export default function NotesTodosPage() {
 
   function startEditing(item) {
     setEditing(item);
-    setValues(Object.fromEntries(fields.map((field) => [field.id, item.values[field.id] ?? (field.type === "checkbox" ? false : "")])));
+    setSettingsPanel("");
+    setValues({
+      ...Object.fromEntries(fields.map((field) => [field.id, item.values[field.id] ?? (field.type === "checkbox" ? false : "")])),
+      __category: item.category || categories[0] || "",
+    });
     setMessage(null);
     setEditorOpen(true);
   }
 
   function startNewItem() {
     setEditing(null);
+    setSettingsPanel("");
     setValues({});
     setMessage(null);
     setEditorOpen(true);
@@ -188,8 +330,23 @@ export default function NotesTodosPage() {
   }
 
   function openCustomizer() {
-    setEditorOpen(true);
-    window.requestAnimationFrame(() => editorRef.current?.querySelector("summary")?.click());
+    setSettingsTab("fields");
+    setSettingsPanel("fields");
+  }
+
+  async function handleMoveCategory(item, nextCategory) {
+    if (!session?.user?.email || !categories.includes(nextCategory) || item.category === nextCategory) return;
+    const previousCategory = item.category;
+    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, category: nextCategory, values: { ...entry.values, __category: nextCategory } } : entry));
+    setBusyItem(item.id);
+    try {
+      await saveNotesTodosItem(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields, { ...item.values, __category: nextCategory }, { ...item, category: nextCategory }, { categories, statuses });
+    } catch (error) {
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, category: previousCategory, values: { ...entry.values, __category: previousCategory } } : entry));
+      setMessage({ type: "error", text: error.message || "Kategori catatan tidak dapat diperbarui." });
+    } finally {
+      setBusyItem("");
+    }
   }
 
   async function handleDelete(item) {
@@ -213,10 +370,10 @@ export default function NotesTodosPage() {
 
   async function handleMoveStatus(item, nextStatus) {
     if (!session?.user?.email) return;
-    if (!TODO_STATUSES.includes(nextStatus) || item.status === nextStatus) return;
+    if (!statuses.includes(nextStatus) || item.status === nextStatus) return;
     setBusyItem(item.id);
     setMessage(null);
-    const nextValues = { ...item.values, __status: nextStatus, __done: nextStatus === "Selesai" };
+    const nextValues = { ...item.values, __status: nextStatus, __done: nextStatus === statuses[statuses.length - 1] };
     const result = await persistOptimisticMove(
       items,
       item.id,
@@ -227,7 +384,8 @@ export default function NotesTodosPage() {
         NOTES_TODOS_SPREADSHEET_ID,
         fields,
         nextValues,
-        { ...movedItem, done: nextStatus === "Selesai" }
+        { ...movedItem, done: nextStatus === statuses[statuses.length - 1] },
+        { categories, statuses }
       ),
       setItems,
       (itemId, previousItem) => setItems((current) => current.map((entry) => entry.id === itemId ? previousItem : entry))
@@ -264,7 +422,8 @@ export default function NotesTodosPage() {
         NOTES_TODOS_SPREADSHEET_ID,
         fields,
         item.values,
-        { ...item, calendarEvent: { id: event.id, htmlLink: event.htmlLink } }
+        { ...item, calendarEvent: { id: event.id, htmlLink: event.htmlLink } },
+        { categories, statuses }
       );
       setItems((current) => current.map((entry) => entry.id === item.id ? updated : entry));
       setMessage({ type: "success", text: "To Do berhasil disinkronkan ke Google Calendar." });
@@ -290,6 +449,34 @@ export default function NotesTodosPage() {
           </div>
           {session?.user?.email && <span className="notes-account">{session.user.email}</span>}
         </section>
+        {type === "notes" && session && (
+          <section className="notes-insight-panel" aria-label="Ringkasan catatan">
+            <div className="notes-insight-stats">
+              <div className="notes-insight-stat">
+                <span className="notes-insight-label">Total catatan</span>
+                <strong>{noteSummary.total}</strong>
+                <span>tersimpan di workspace</span>
+              </div>
+              <div className="notes-insight-stat">
+                <span className="notes-insight-label">Catatan berisi detail</span>
+                <strong>{noteSummary.withDetails}</strong>
+                <span>dengan informasi tambahan</span>
+              </div>
+              <div className="notes-insight-stat">
+                <span className="notes-insight-label">Pembaruan terbaru</span>
+                <strong>{noteSummary.latestDate}</strong>
+                <span>{noteSummary.latestTitle}</span>
+              </div>
+            </div>
+            <div className="notes-insight-guide">
+              <span className="notes-insight-guide-icon"><Icon name="info" size={18} /></span>
+              <div>
+                <strong>Gunakan Catatan sebagai pusat ide</strong>
+                <p>Simpan keputusan, link, atau poin penting. Tambahkan field melalui Kustomisasi jika Anda membutuhkan struktur yang lebih spesifik.</p>
+              </div>
+            </div>
+          </section>
+        )}
         {message && (
           <div className={`notes-message is-${message.type}`} role={message.type === "error" ? "alert" : "status"}>
             {message.text}
@@ -320,7 +507,10 @@ export default function NotesTodosPage() {
                 <div
                   className="workspace-editor-backdrop"
                   onMouseDown={(event) => {
-                    if (event.target === event.currentTarget) setEditorOpen(false);
+                    if (event.target === event.currentTarget) {
+                      setEditorOpen(false);
+                      setSettingsPanel("");
+                    }
                   }}
                 >
               <section
@@ -336,13 +526,66 @@ export default function NotesTodosPage() {
                     <span className="summary-eyebrow">{editing ? "Ubah item" : "Buat baru"}</span>
                     <h2 id="workspace-editor-title">{type === "notes" ? "Catatan baru" : "Tugas baru"}</h2>
                   </div>
-                  <button type="button" className="notes-icon-button" onClick={() => setEditorOpen(false)} aria-label={`Tutup popup ${type === "notes" ? "catatan" : "tugas"}`} title="Tutup">
+                  <button type="button" className="notes-icon-button" onClick={() => { setEditorOpen(false); setSettingsPanel(""); }} aria-label={`Tutup popup ${type === "notes" ? "catatan" : "tugas"}`} title="Tutup">
                     <Icon name="close" size={18} />
                   </button>
-                  <details className="notes-customizer">
+                  <button type="button" className="clear-form-button editor-customize-button" onClick={() => { setEditorOpen(false); setSettingsTab("fields"); setSettingsPanel("fields"); }}>
+                    <Icon name="settings" size={15} /> Kustomisasi
+                  </button>
+                  <details
+                    className="notes-customizer"
+                    hidden
+                    open={Boolean(settingsPanel)}
+                    onToggle={(event) => {
+                      if (!event.currentTarget.open) setSettingsPanel("");
+                    }}
+                  >
                     <summary><Icon name="settings" size={16} /> Kustomisasi form</summary>
                     <div className="notes-customizer-content">
-                      <p>Atur nama, tipe, urutan, dan field wajib pada form ini. Perubahan disimpan untuk akun Anda.</p>
+                      <p>Atur kategori/status dan struktur form secara terpisah agar lebih mudah dipahami.</p>
+                      <div className="notes-settings-tabs" role="tablist" aria-label="Jenis kustomisasi">
+                        <button type="button" className={settingsTab === "taxonomy" ? "is-active" : ""} onClick={() => setSettingsTab("taxonomy")} role="tab" aria-selected={settingsTab === "taxonomy"}>
+                          <Icon name="notes" size={15} /> {type === "notes" ? "Kategori" : "Status papan"}
+                        </button>
+                        <button type="button" className={settingsTab === "fields" ? "is-active" : ""} onClick={() => setSettingsTab("fields")} role="tab" aria-selected={settingsTab === "fields"}>
+                          <Icon name="settings" size={15} /> Struktur form
+                        </button>
+                      </div>
+                      {settingsTab === "taxonomy" && <div className="notes-taxonomy-config">
+                        {type === "notes" ? (
+                          <label>
+                            <span>Kategori catatan</span>
+                            <input
+                              className="field-control"
+                              value={categories.join(", ")}
+                              onChange={(event) => setCategories(event.target.value.split(",").map((value) => value.trim()).filter(Boolean))}
+                              placeholder="Penting, Pribadi, Lainnya"
+                            />
+                            <small>Pisahkan kategori dengan koma. Kategori pertama menjadi default.</small>
+                          </label>
+                        ) : (
+                          <label>
+                            <span>Status papan To Do</span>
+                            <input
+                              className="field-control"
+                              value={statuses.join(", ")}
+                              onChange={(event) => setStatuses(event.target.value.split(",").map((value) => value.trim()).filter(Boolean))}
+                              placeholder="Belum dimulai, Sedang dikerjakan, Selesai"
+                            />
+                            <small>Pisahkan status dengan koma. Status terakhir dianggap selesai.</small>
+                          </label>
+                        )}
+                        <div className="notes-customizer-actions">
+                          <button type="button" className="submit-button" onClick={handleSaveFields} disabled={saving}>
+                            {saving ? "Menyimpan..." : `Simpan ${type === "notes" ? "kategori" : "status"}`}
+                          </button>
+                        </div>
+                      </div>}
+                      {settingsTab === "fields" && <>
+                      <div className="notes-settings-heading">
+                        <strong>Struktur form</strong>
+                        <span>Atur nama, tipe, urutan, dan field wajib.</span>
+                      </div>
                       {fields.map((field, index) => (
                         <div className="notes-field-config" key={field.id}>
                           <label>
@@ -409,11 +652,24 @@ export default function NotesTodosPage() {
                           {saving ? "Menyimpan..." : "Simpan form"}
                         </button>
                       </div>
+                      </>}
                     </div>
                   </details>
                 </div>
 
                 <form onSubmit={handleSubmit}>
+                  {type === "notes" && (
+                    <label className="field">
+                      <span className="field-label">Kategori</span>
+                      <select
+                        className="field-control"
+                        value={values.__category || categories[0] || ""}
+                        onChange={(event) => setValues((current) => ({ ...current, __category: event.target.value }))}
+                      >
+                        {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                      </select>
+                    </label>
+                  )}
                   {fields.map((field) => (
                     <label className="field" key={field.id}>
                       <span className="field-label">
@@ -473,6 +729,25 @@ export default function NotesTodosPage() {
                 </div>
               )}
 
+              {settingsPanel && (
+                <CustomizationModal
+                  type={type}
+                  fields={fields}
+                  categories={categories}
+                  statuses={statuses}
+                  settingsTab={settingsTab}
+                  setSettingsTab={setSettingsTab}
+                  setCategories={setCategories}
+                  setStatuses={setStatuses}
+                  updateField={updateField}
+                  moveField={moveField}
+                  setFields={setFields}
+                  handleSaveFields={handleSaveFields}
+                  saving={saving}
+                  onClose={() => setSettingsPanel("")}
+                />
+              )}
+
               <section className={`notes-list-section${type === "todos" ? " is-kanban" : ""}`}>
                 <div className="notes-list-heading">
                   <div>
@@ -513,34 +788,38 @@ export default function NotesTodosPage() {
                     <p>Belum ada catatan. Gunakan tombol Tambah catatan untuk mulai.</p>
                   </div>
                 ) : type === "notes" ? (
-                  <div className="notes-item-list">
-                    {items.map((item) => (
-                      <article className="notes-item" key={item.id}>
-                        <div className="notes-item-content">
-                          <h3>{item.title || "Tanpa judul"}</h3>
-                          {fields.filter((field) => field.id !== titleField?.id && item.values[field.id] !== undefined && item.values[field.id] !== "").map((field) => (
-                            <p className="notes-item-detail" key={field.id}>
-                              <strong>{field.label}:</strong> {field.type === "checkbox" ? (item.values[field.id] ? "Ya" : "Tidak") : item.values[field.id]}
-                            </p>
-                          ))}
-                          {item.dueDate && <span className="notes-item-date">Jatuh tempo {item.dueDate}</span>}
-                        </div>
-                        <div className="notes-item-actions">
-                          <button type="button" className="notes-icon-button" onClick={() => startEditing(item)} aria-label={`Edit ${item.title || "catatan"}`} title="Edit">
-                            <Icon name="edit" size={16} />
-                            <span className="notes-action-label">Edit</span>
-                          </button>
-                          <button type="button" className="notes-icon-button is-danger" onClick={() => handleDelete(item)} disabled={busyItem === item.id} aria-label={`Hapus ${item.title || "catatan"}`} title="Hapus">
-                            <Icon name="trash" size={16} />
-                            <span className="notes-action-label">Hapus</span>
-                          </button>
-                        </div>
-                      </article>
-                    ))}
+                  <div className="notes-board">
+                    {categories.map((category) => {
+                      const categoryItems = items.filter((item) => item.category === category);
+                      return (
+                        <section className={`notes-column${dragOverCategory === category ? " is-drop-target" : ""}`} key={category} aria-labelledby={`notes-column-${category}`} onDragOver={(event) => { event.preventDefault(); setDragOverCategory(category); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragOverCategory(""); }} onDrop={(event) => { event.preventDefault(); setDragOverCategory(""); const item = items.find((entry) => entry.id === (event.dataTransfer.getData("text/plain") || draggedItemId)); if (item) void handleMoveCategory(item, category); }}>
+                          <header className="notes-column-heading">
+                            <div><span className="todo-column-kicker">Kategori</span><h3 id={`notes-column-${category}`}>{category}</h3></div>
+                            <span aria-label={`${categoryItems.length} catatan`}>{categoryItems.length}</span>
+                          </header>
+                          <div className="notes-column-cards">
+                            {categoryItems.map((item) => (
+                              <article className={`notes-item${draggedItemId === item.id ? " is-dragging" : ""}`} key={item.id} draggable={busyItem !== item.id} onDragStart={(event) => { setDraggedItemId(item.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); }} onDragEnd={() => { setDraggedItemId(""); setDragOverCategory(""); }}>
+                                <div className="notes-item-content">
+                                  <h3>{item.title || "Tanpa judul"}</h3>
+                                  {fields.filter((field) => field.id !== titleField?.id && item.values[field.id] !== undefined && item.values[field.id] !== "").map((field) => <p className="notes-item-detail" key={field.id}><strong>{field.label}:</strong> {field.type === "checkbox" ? (item.values[field.id] ? "Ya" : "Tidak") : item.values[field.id]}</p>)}
+                                  {item.dueDate && <span className="notes-item-date">Jatuh tempo {item.dueDate}</span>}
+                                </div>
+                                <div className="notes-item-actions">
+                                  <button type="button" className="notes-icon-button" onClick={() => startEditing(item)} aria-label={`Edit ${item.title || "catatan"}`} title="Edit"><Icon name="edit" size={16} /><span className="notes-action-label">Edit</span></button>
+                                  <button type="button" className="notes-icon-button is-danger" onClick={() => handleDelete(item)} disabled={busyItem === item.id} aria-label={`Hapus ${item.title || "catatan"}`} title="Hapus"><Icon name="trash" size={16} /><span className="notes-action-label">Hapus</span></button>
+                                </div>
+                              </article>
+                            ))}
+                            {!categoryItems.length && <p className="todo-column-empty">Geser catatan ke sini atau buat catatan baru.</p>}
+                          </div>
+                        </section>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="todo-board">
-                    {TODO_STATUSES.map((statusName) => {
+                    {statuses.map((statusName) => {
                       const statusItems = items.filter((item) => item.status === statusName);
                       return (
                         <section
@@ -574,7 +853,7 @@ export default function NotesTodosPage() {
                           <div className="todo-column-cards">
                             {statusItems.map((item) => (
                               <article
-                                className={`todo-card${item.status === "Selesai" ? " is-done" : ""}${draggedItemId === item.id ? " is-dragging" : ""}`}
+                                className={`todo-card${item.status === statuses[statuses.length - 1] ? " is-done" : ""}${draggedItemId === item.id ? " is-dragging" : ""}`}
                                 key={item.id}
                                 draggable={busyItem !== item.id}
                                 aria-label={`Tugas ${item.title || "Tanpa judul"}`}
@@ -596,7 +875,7 @@ export default function NotesTodosPage() {
                                     aria-busy={busyItem === item.id}
                                     onChange={(event) => void handleMoveStatus(item, event.target.value)}
                                   >
-                                    {TODO_STATUSES.map((option) => <option key={option} value={option}>{option}</option>)}
+                                    {statuses.map((option) => <option key={option} value={option}>{option}</option>)}
                                   </select>
                                 </div>
                                 <h4>{item.title || "Tanpa judul"}</h4>
