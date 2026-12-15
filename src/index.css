@@ -9849,16 +9849,28 @@ button[aria-busy="true"]::before {
   margin-bottom: 18px;
 }
 
+.calendar-toolbar-title {
+  min-width: 0;
+}
+
 .calendar-toolbar h2 {
   margin: 4px 0 0;
   color: #20352c;
-  font-size: 20px;
+  font-size: clamp(18px, 2vw, 22px);
+  line-height: 1.2;
 }
 
 .calendar-navigation {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
+}
+
+.calendar-navigation .notes-icon-button,
+.calendar-navigation .clear-form-button {
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .calendar-navigation .clear-form-button {
@@ -9938,9 +9950,25 @@ button[aria-busy="true"]::before {
 }
 
 .calendar-day-number {
-  align-self: flex-start;
   font-size: 10px;
   font-weight: 700;
+}
+
+.calendar-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 23px;
+}
+
+.calendar-day-count {
+  color: #718178;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.calendar-day.is-outside .calendar-day-count {
+  color: #a4aea7;
 }
 
 .calendar-day-items {
@@ -9997,6 +10025,12 @@ button[aria-busy="true"]::before {
   color: #31483b;
   font-size: 13px;
   line-height: 1.45;
+}
+
+.calendar-detail-heading p {
+  margin: 4px 0 0;
+  color: #78867d;
+  font-size: 9px;
 }
 
 .calendar-empty {
@@ -10104,6 +10138,19 @@ button[aria-busy="true"]::before {
 }
 
 @media (max-width: 600px) {
+  .calendar-toolbar {
+    gap: 12px;
+  }
+
+  .calendar-navigation {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .calendar-navigation .clear-form-button {
+    flex: 1;
+  }
+
   .calendar-day {
     min-height: 70px;
     padding: 4px;
@@ -10118,10 +10165,6 @@ button[aria-busy="true"]::before {
     display: none;
   }
 
-  .calendar-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 
 @media (max-width: 420px) {
@@ -10134,6 +10177,16 @@ button[aria-busy="true"]::before {
   .calendar-day {
     min-height: 56px;
     gap: 3px;
+  }
+
+  .calendar-panel {
+    padding: 12px 10px;
+  }
+
+  .calendar-navigation .notes-icon-button,
+  .calendar-navigation .clear-form-button {
+    min-width: 38px;
+    min-height: 38px;
   }
 
   .calendar-day-items {

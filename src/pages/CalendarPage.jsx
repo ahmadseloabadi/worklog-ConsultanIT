@@ -152,19 +152,19 @@ export default function CalendarPage() {
             {error && <div className="notes-message is-error" role="alert">{error}</div>}
             <section className="calendar-panel">
               <header className="calendar-toolbar">
-                <div>
+                <div className="calendar-toolbar-title">
                   <span className="summary-eyebrow">Kalender aktivitas</span>
                   <h2>{MONTHS[month.getMonth()]} {month.getFullYear()}</h2>
                 </div>
-                <div className="calendar-navigation">
-                  <button type="button" className="clear-form-button" onClick={showToday}>Hari ini</button>
+                <nav className="calendar-navigation" aria-label="Navigasi kalender">
                   <button type="button" className="notes-icon-button" onClick={() => changeMonth(-1)} aria-label="Bulan sebelumnya" title="Bulan sebelumnya">
                     <Icon name="arrowLeft" size={17} />
                   </button>
+                  <button type="button" className="clear-form-button" onClick={showToday}>Hari ini</button>
                   <button type="button" className="notes-icon-button" onClick={() => changeMonth(1)} aria-label="Bulan berikutnya" title="Bulan berikutnya">
                     <Icon name="chevronRight" size={17} />
                   </button>
-                </div>
+                </nav>
               </header>
 
               {loading ? (
@@ -185,7 +185,10 @@ export default function CalendarPage() {
                           key={key}
                           onClick={() => setSelectedDate(key)}
                         >
-                          <span className="calendar-day-number">{date.getDate()}</span>
+                          <span className="calendar-day-heading">
+                            <span className="calendar-day-number">{date.getDate()}</span>
+                            {dayItems.length > 0 && <span className="calendar-day-count">{dayItems.length}</span>}
+                          </span>
                           {dayItems.length > 0 && (
                             <span className="calendar-day-items">
                               {dayItems.slice(0, 3).map((item) => (
@@ -206,6 +209,7 @@ export default function CalendarPage() {
                     <div className="calendar-detail-heading">
                       <span className="summary-eyebrow">Aktivitas tanggal</span>
                       <h3>{displayDate(selectedDate)}</h3>
+                      <p>{selectedItems.length ? `${selectedItems.length} aktivitas` : "Belum ada aktivitas"}</p>
                     </div>
                     {!selectedItems.length ? (
                       <div className="notes-empty calendar-empty">
