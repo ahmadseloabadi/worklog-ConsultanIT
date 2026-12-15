@@ -12,7 +12,7 @@ export function moveItemToStatus(items, itemId, nextStatus) {
   };
 }
 
-export async function persistOptimisticMove(items, itemId, nextStatus, persist, onOptimisticMove) {
+export async function persistOptimisticMove(items, itemId, nextStatus, persist, onOptimisticMove, onRollback) {
   const move = moveItemToStatus(items, itemId, nextStatus);
   if (!move.moved) return { ...move, persisted: false };
   onOptimisticMove?.(move.items);
@@ -26,6 +26,8 @@ export async function persistOptimisticMove(items, itemId, nextStatus, persist, 
       persisted: true,
     };
   } catch (error) {
-    return { ...move, items, persisted: false, error };
+    const rolledBackItems = items.map((item) => item.id === itemId ? move.previousItem : item);
+    onRollback?.(itemId, move.previousItem);
+    return { ...move, items: rolledBackItems, persisted: false, error };
   }
 }

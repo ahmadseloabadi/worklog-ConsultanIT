@@ -35,3 +35,19 @@ test('rolls an optimistic move back when persistence rejects', async () => {
   assert.equal(result.persisted, false);
   assert.equal(result.error.message, 'save failed');
 });
+
+test('failed move rollback preserves another item moved while persistence is pending', async () => {
+  const first = { id: 'one', status: 'todo' };
+  const second = { id: 'two', status: 'todo' };
+  let current = [first, second];
+  let rejectSave;
+  const pending = persistOptimisticMove(current, 'one', 'doing', () => new Promise((_, reject) => { rejectSave = reject; }),
+    (next) => { current = next; },
+    (itemId, previousItem) => { current = current.map((item) => item.id === itemId ? previousItem : item); });
+
+  current = current.map((item) => item.id === 'two' ? { ...item, status: 'doing' } : item);
+  rejectSave(new Error('save failed'));
+  await pending;
+
+  assert.deepEqual(current, [first, { ...second, status: 'doing' }]);
+});

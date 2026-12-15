@@ -23,3 +23,9 @@ Implemented Task 4 in the requested branch worktree. Existing routes, item field
 ## Notes
 
 Authenticated drag/drop and select persistence require a connected Google session, so the browser smoke check covered the available unauthenticated route state and responsive overflow behavior. No dependencies were added.
+
+## Fix round 1: concurrent move rollback
+
+- Changed rejection handling to restore only the failed item through a functional update against current React state; successful persistence also updates only its item, avoiding stale-array replacement.
+- Added regression coverage where a second item moves during the first item's pending save and remains moved after that save rejects.
+- Verification: node --test src/lib/notesTodosBoard.test.js (3 passed); npm run build (passed); git diff --check (passed).

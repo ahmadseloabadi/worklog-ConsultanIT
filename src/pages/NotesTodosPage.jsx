@@ -219,12 +219,15 @@ export default function NotesTodosPage() {
         nextValues,
         { ...movedItem, done: nextStatus === "Selesai" }
       ),
-      setItems
+      setItems,
+      (itemId, previousItem) => setItems((current) => current.map((entry) => entry.id === itemId ? previousItem : entry))
     );
     if (result.moved && !result.persisted) {
       setMessage({ type: "error", text: result.error?.message || "Status To Do tidak dapat diperbarui." });
+    } else if (result.persisted) {
+      const savedItem = result.items.find((entry) => entry.id === item.id);
+      setItems((current) => current.map((entry) => entry.id === item.id ? savedItem : entry));
     }
-    setItems(result.items);
     setBusyItem("");
   }
 
