@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import AppFooter from "@/components/AppFooter";
 import AppHeader from "@/components/AppHeader";
@@ -61,6 +61,7 @@ export default function NotesTodosPage() {
   const [busyItem, setBusyItem] = useState("");
   const [draggedItemId, setDraggedItemId] = useState("");
   const [message, setMessage] = useState(null);
+  const editorRef = useRef(null);
 
   const titleField = useMemo(
     () => fields.find((field) => field.type !== "checkbox"),
@@ -167,6 +168,16 @@ export default function NotesTodosPage() {
     setEditing(null);
     setValues({});
     setMessage(null);
+    window.requestAnimationFrame(() => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+      const firstControl = editor.querySelector("input, textarea, select");
+      (firstControl || editor).focus({ preventScroll: true });
+    });
   }
 
   async function handleDelete(item) {
@@ -285,7 +296,7 @@ export default function NotesTodosPage() {
         ) : (
           <>
             <div className={`notes-workspace${type === "todos" ? " is-todos" : ""}`}>
-              <section className="notes-editor-card">
+              <section className="notes-editor-card" ref={editorRef} tabIndex={-1}>
                 <div className="notes-card-heading">
                   <div>
                     <span className="summary-eyebrow">{editing ? "Ubah item" : "Buat baru"}</span>
