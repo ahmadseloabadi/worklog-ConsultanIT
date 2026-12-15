@@ -7,7 +7,12 @@ import { readGoogleSettings } from "@/lib/googleSettings";
 import Icon from "@/components/Icon";
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
-import { reportEntryPath } from "@/lib/navigation";
+import {
+  isActivityPath,
+  parseSidebarOpenGroups,
+  reportEntryPath,
+  sidebarOpenGroupsStorageKey,
+} from "@/lib/navigation";
 
 const sidebarCountCache = new Map();
 const SIDEBAR_COUNT_CACHE_MS = 15_000;
@@ -34,14 +39,22 @@ export default function AppHeader() {
   const [countError, setCountError] = useState(false);
   const [countRefreshKey, setCountRefreshKey] = useState(0);
   const [hoveredMenu, setHoveredMenu] = useState(null);
+  const [savedSidebarGroups] = useState(() => {
+    try {
+      return parseSidebarOpenGroups(localStorage.getItem(sidebarOpenGroupsStorageKey));
+    } catch {
+      return {};
+    }
+  });
   const [workspaceOpen, setWorkspaceOpen] = useState(
-    workspaceLinks.some((item) => item.path === pathname)
+    savedSidebarGroups.workspace ?? workspaceLinks.some((item) => item.path === pathname)
   );
   const [activitiesOpen, setActivitiesOpen] = useState(
-    pathname === reportEntryPath ||
-    pathname === "/pending"
+    savedSidebarGroups.activities ?? isActivityPath(pathname)
   );
-  const [documentToolsOpen, setDocumentToolsOpen] = useState(pathname.startsWith("/document-tools"));
+  const [documentToolsOpen, setDocumentToolsOpen] = useState(
+    savedSidebarGroups.documentTools ?? pathname.startsWith("/document-tools")
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
       return localStorage.getItem("daily-worklog-sidebar-collapsed") === "true";
@@ -65,6 +78,9 @@ export default function AppHeader() {
     "/privacy-policy": "Kebijakan Privasi",
     "/terms-of-service": "Ketentuan Layanan",
   }[pathname] || "Daily Worklog");
+  const activityMenuOpen = activitiesOpen || isActivityPath(pathname);
+  const workspaceMenuOpen = workspaceOpen || workspaceLinks.some((item) => item.path === pathname);
+  const documentToolsMenuOpen = documentToolsOpen || pathname.startsWith("/document-tools");
 
   function showMenuTooltip(event) {
     if (!sidebarCollapsed) return;
@@ -90,15 +106,24 @@ export default function AppHeader() {
   }, [sidebarCollapsed]);
 
   useEffect(() => {
-    if (
-      pathname === reportEntryPath ||
-      pathname === "/pending"
-    ) setActivitiesOpen(true);
+    if (isActivityPath(pathname)) setActivitiesOpen(true);
   }, [pathname]);
 
   useEffect(() => {
     if (pathname.startsWith("/document-tools")) setDocumentToolsOpen(true);
   }, [pathname]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(sidebarOpenGroupsStorageKey, JSON.stringify({
+        workspace: workspaceOpen,
+        activities: activitiesOpen,
+        documentTools: documentToolsOpen,
+      }));
+    } catch {
+      // Sidebar tetap berfungsi jika browser storage tidak tersedia.
+    }
+  }, [activitiesOpen, documentToolsOpen, workspaceOpen]);
 
   useEffect(() => {
     document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);
@@ -188,7 +213,7 @@ export default function AppHeader() {
       cancelled = true;
       window.removeEventListener("daily-worklog:counts-updated", handleCountsUpdated);
     };
-  }, [countRefreshKey, pathname, session?.user?.email, status]);
+  }, [countRefreshKey, session?.user?.email, status]);
 
   useEffect(() => {
     setProfileImage("");
@@ -274,15 +299,15 @@ export default function AppHeader() {
               aria-label="Workspace"
               data-tooltip={sidebarCollapsed ? "Workspace" : undefined}
               data-tooltip-detail={sidebarCollapsed ? `Berisi ${workspaceLinks.length} pilihan` : undefined}
-              aria-expanded={workspaceOpen}
+              aria-expanded={workspaceMenuOpen}
               aria-controls="workspace-submenu"
               onClick={() => setWorkspaceOpen((open) => !open)}
             >
               <Icon name="workspace" className="sidebar-nav-icon" />
               <span>Workspace</span>
-              <Icon name="chevronDown" className={`nav-chevron${workspaceOpen ? " is-open" : ""}`} size={16} />
+              <Icon name="chevronDown" className={`nav-chevron${workspaceMenuOpen ? " is-open" : ""}`} size={16} />
             </button>
-            {workspaceOpen && (
+            {workspaceMenuOpen && (
               <div className="nav-submenu" id="workspace-submenu">
                 {workspaceLinks.map((item) => (
                   <NavLink
@@ -306,15 +331,15 @@ export default function AppHeader() {
               aria-label="Aktivitas"
               data-tooltip={sidebarCollapsed ? "Aktivitas" : undefined}
               data-tooltip-detail={sidebarCollapsed ? "Berisi 2 pilihan" : undefined}
-              aria-expanded={activitiesOpen}
+              aria-expanded={activityMenuOpen}
               aria-controls="activity-submenu"
               onClick={() => setActivitiesOpen((open) => !open)}
             >
               <Icon name="activity" className="sidebar-nav-icon" />
               <span>Aktivitas</span>
-              <Icon name="chevronDown" className={`nav-chevron${activitiesOpen ? " is-open" : ""}`} size={16} />
+              <Icon name="chevronDown" className={`nav-chevron${activityMenuOpen ? " is-open" : ""}`} size={16} />
             </button>
-            {activitiesOpen && (
+            {activityMenuOpen && (
               <div className="nav-submenu" id="activity-submenu">
                 <NavLink aria-label={`Input laporan, ${draftCount ?? "jumlah tidak diketahui"} draft sementara`} data-tooltip={sidebarCollapsed ? "Input laporan" : undefined} end to={reportEntryPath} className={({ isActive }) => `nav-link${isActive ? " is-active" : ""}`}>
                   <Icon name="plus" className="sidebar-subnav-marker" size={16} />
@@ -348,15 +373,15 @@ export default function AppHeader() {
               aria-label="Document Tools"
               data-tooltip={sidebarCollapsed ? "Document Tools" : undefined}
               data-tooltip-detail={sidebarCollapsed ? `Berisi ${documentToolLinks.length} pilihan` : undefined}
-              aria-expanded={documentToolsOpen}
+              aria-expanded={documentToolsMenuOpen}
               aria-controls="document-tools-submenu"
               onClick={() => setDocumentToolsOpen((open) => !open)}
             >
               <Icon name="documents" className="sidebar-nav-icon" />
               <span>Document Tools</span>
-              <Icon name="chevronDown" className={`nav-chevron${documentToolsOpen ? " is-open" : ""}`} size={16} />
+              <Icon name="chevronDown" className={`nav-chevron${documentToolsMenuOpen ? " is-open" : ""}`} size={16} />
             </button>
-            {documentToolsOpen && (
+            {documentToolsMenuOpen && (
               <div className="nav-submenu" id="document-tools-submenu">
                 {documentToolLinks.map((tool) => (
                   <NavLink
