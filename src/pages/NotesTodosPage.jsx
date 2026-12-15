@@ -63,6 +63,7 @@ export default function NotesTodosPage() {
   const [draggedItemId, setDraggedItemId] = useState("");
   const [dragOverStatus, setDragOverStatus] = useState("");
   const [message, setMessage] = useState(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const editorRef = useRef(null);
 
   const titleField = useMemo(
@@ -78,6 +79,7 @@ export default function NotesTodosPage() {
     setValues({});
     setEditing(null);
     setMessage(null);
+    setEditorOpen(false);
     if (!email) return undefined;
 
     async function load() {
@@ -152,6 +154,7 @@ export default function NotesTodosPage() {
         : [item, ...current]);
       setValues({});
       setEditing(null);
+      setEditorOpen(false);
       setMessage({ type: "success", text: `${type === "notes" ? "Catatan" : "To Do"} berhasil disimpan.` });
     } catch (error) {
       setMessage({ type: "error", text: error.message || "Data tidak dapat disimpan." });
@@ -164,12 +167,14 @@ export default function NotesTodosPage() {
     setEditing(item);
     setValues(Object.fromEntries(fields.map((field) => [field.id, item.values[field.id] ?? (field.type === "checkbox" ? false : "")])));
     setMessage(null);
+    setEditorOpen(true);
   }
 
   function startNewItem() {
     setEditing(null);
     setValues({});
     setMessage(null);
+    setEditorOpen(true);
     window.requestAnimationFrame(() => {
       const editor = editorRef.current;
       if (!editor) return;
@@ -180,6 +185,11 @@ export default function NotesTodosPage() {
       const firstControl = editor.querySelector("form input, form textarea, form select");
       (firstControl || editor).focus({ preventScroll: true });
     });
+  }
+
+  function openCustomizer() {
+    setEditorOpen(true);
+    window.requestAnimationFrame(() => editorRef.current?.querySelector("summary")?.click());
   }
 
   async function handleDelete(item) {
@@ -306,12 +316,29 @@ export default function NotesTodosPage() {
         ) : (
           <>
             <div className={`notes-workspace${type === "todos" ? " is-todos" : ""}`}>
-              <section className="notes-editor-card" ref={editorRef} tabIndex={-1}>
+              {editorOpen && (
+                <div
+                  className="workspace-editor-backdrop"
+                  onMouseDown={(event) => {
+                    if (event.target === event.currentTarget) setEditorOpen(false);
+                  }}
+                >
+              <section
+                className="notes-editor-card workspace-editor-modal"
+                ref={editorRef}
+                tabIndex={-1}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="workspace-editor-title"
+              >
                 <div className="notes-card-heading">
                   <div>
                     <span className="summary-eyebrow">{editing ? "Ubah item" : "Buat baru"}</span>
-                    <h2>{type === "notes" ? "Catatan baru" : "Tugas baru"}</h2>
+                    <h2 id="workspace-editor-title">{type === "notes" ? "Catatan baru" : "Tugas baru"}</h2>
                   </div>
+                  <button type="button" className="notes-icon-button" onClick={() => setEditorOpen(false)} aria-label={`Tutup popup ${type === "notes" ? "catatan" : "tugas"}`} title="Tutup">
+                    <Icon name="close" size={18} />
+                  </button>
                   <details className="notes-customizer">
                     <summary><Icon name="settings" size={16} /> Kustomisasi form</summary>
                     <div className="notes-customizer-content">
@@ -433,7 +460,7 @@ export default function NotesTodosPage() {
                   {!fields.length && <p className="notes-empty-fields">Tambahkan setidaknya satu field melalui Kustomisasi form.</p>}
                   <div className="notes-form-actions">
                     {editing && (
-                      <button type="button" className="clear-form-button" onClick={() => { setEditing(null); setValues({}); }}>
+                      <button type="button" className="clear-form-button" onClick={() => { setEditing(null); setValues({}); setEditorOpen(false); }}>
                         Batal
                       </button>
                     )}
@@ -443,6 +470,8 @@ export default function NotesTodosPage() {
                   </div>
                 </form>
               </section>
+                </div>
+              )}
 
               <section className={`notes-list-section${type === "todos" ? " is-kanban" : ""}`}>
                 <div className="notes-list-heading">
@@ -456,15 +485,32 @@ export default function NotesTodosPage() {
                       <button type="button" className="submit-button notes-add-button" onClick={startNewItem}>
                         <Icon name="plus" size={15} /> Tambah catatan
                       </button>
+                      <button type="button" className="clear-form-button" onClick={openCustomizer}>
+                        <Icon name="settings" size={15} /> Kustomisasi
+                      </button>
                     </div>
-                  ) : <span className="notes-count">{items.length}</span>}
+                  ) : (
+                    <div className="todo-board-toolbar">
+                      <span className="notes-count" aria-label={`${items.length} tugas`}>{items.length}</span>
+                      <button type="button" className="submit-button" onClick={startNewItem}>
+                        <Icon name="plus" size={15} /> Tambah tugas
+                      </button>
+                      <button
+                        type="button"
+                        className="clear-form-button"
+                        onClick={openCustomizer}
+                      >
+                        <Icon name="settings" size={15} /> Kustomisasi
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {loading ? (
                   <div className="state-panel" role="status">Memuat data...</div>
                 ) : type === "notes" && !items.length ? (
                   <div className="notes-empty">
                     <Icon name="documents" size={24} />
-                    <p>Belum ada catatan. Mulai dengan form di samping.</p>
+                    <p>Belum ada catatan. Gunakan tombol Tambah catatan untuk mulai.</p>
                   </div>
                 ) : type === "notes" ? (
                   <div className="notes-item-list">

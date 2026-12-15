@@ -51,3 +51,19 @@ test('failed move rollback preserves another item moved while persistence is pen
 
   assert.deepEqual(current, [first, { ...second, status: 'doing' }]);
 });
+
+test('keeps the moved status when persistence returns an item without top-level status', async () => {
+  const item = { id: 'one', status: 'todo', values: { __status: 'todo' } };
+
+  const result = await persistOptimisticMove(
+    [item],
+    'one',
+    'doing',
+    async () => ({ id: item.id, values: { __status: 'doing' } }),
+    () => {},
+  );
+
+  assert.equal(result.persisted, true);
+  assert.equal(result.items[0].status, 'doing');
+  assert.deepEqual(result.items[0].values, { __status: 'doing' });
+});

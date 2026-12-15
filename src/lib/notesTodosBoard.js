@@ -20,9 +20,14 @@ export async function persistOptimisticMove(items, itemId, nextStatus, persist, 
   try {
     const movedItem = move.items.find((item) => item.id === itemId);
     const savedItem = await persist(movedItem);
+    const normalizedSavedItem = {
+      ...movedItem,
+      ...savedItem,
+      status: savedItem?.status ?? movedItem.status,
+    };
     return {
       ...move,
-      items: move.items.map((item) => item.id === itemId ? savedItem : item),
+      items: move.items.map((item) => item.id === itemId ? normalizedSavedItem : item),
       persisted: true,
     };
   } catch (error) {

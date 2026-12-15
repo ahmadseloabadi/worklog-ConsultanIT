@@ -6538,12 +6538,6 @@ button.dashboard-calendar-day.has-data:focus-visible {
   gap: 3px;
 }
 
-.workspace-sidebar .workspace-nav-group {
-  margin: 5px 0;
-  padding: 5px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-}
 
 .workspace-sidebar .nav-group-toggle {
   width: 100%;
@@ -6608,9 +6602,7 @@ button.dashboard-calendar-day.has-data:focus-visible {
   color: #e4ed9c;
 }
 
-.workspace-sidebar .nav-submenu .nav-link.is-active {
-  box-shadow: inset 2px 0 #e4ed9c;
-}
+
 
 .nav-badge {
   display: inline-grid;
@@ -9629,12 +9621,48 @@ button[aria-busy="true"]::before {
 }
 
 .notes-workspace.is-todos {
-  grid-template-columns: minmax(250px, 0.32fr) minmax(0, 0.68fr);
+  display: block;
 }
 
 .notes-list-section.is-kanban {
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
+  padding: clamp(18px, 2.8vw, 32px);
+}
+
+.workspace-editor-backdrop {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(25, 43, 34, 0.46);
+  backdrop-filter: blur(3px);
+}
+
+.workspace-editor-modal {
+  width: min(680px, 100%);
+  max-height: min(88vh, 780px);
+  overflow: auto;
+  margin: 0;
+  box-shadow: 0 24px 70px rgba(19, 39, 29, 0.28);
+}
+
+.todo-board-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.todo-board-toolbar > button {
+  min-height: 40px;
+}
+
+.todo-board-toolbar .notes-count {
+  margin-right: 4px;
 }
 
 .todo-board {
@@ -10120,14 +10148,6 @@ button[aria-busy="true"]::before {
 }
 
 @media (max-width: 1050px) {
-  .notes-workspace.is-todos {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .notes-workspace.is-todos .notes-list-section {
-    grid-row: 2;
-  }
-
   .calendar-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -10138,6 +10158,24 @@ button[aria-busy="true"]::before {
 }
 
 @media (max-width: 600px) {
+  .workspace-editor-backdrop {
+    align-items: end;
+    padding: 10px;
+  }
+
+  .workspace-editor-modal {
+    max-height: 92dvh;
+    border-radius: 16px 16px 10px 10px;
+  }
+
+  .todo-board-toolbar {
+    justify-content: flex-start;
+  }
+
+  .todo-board-toolbar > button {
+    flex: 1 1 auto;
+  }
+
   .calendar-toolbar {
     gap: 12px;
   }

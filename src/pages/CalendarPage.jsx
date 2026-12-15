@@ -129,8 +129,7 @@ export default function CalendarPage() {
           {session?.user?.email && <span className="notes-account">{session.user.email}</span>}
         </section>
         {session && (
-          <p className="notes-spreadsheet-note">
-            Kalender membaca data dari spreadsheet bersama. Pastikan akun ini memiliki akses Editor.
+          <p className="notes-spreadsheet-note hidden" >
             {" "}<a href={`https://docs.google.com/spreadsheets/d/${NOTES_TODOS_SPREADSHEET_ID}/edit`} target="_blank" rel="noreferrer">Buka spreadsheet</a>
           </p>
         )}
