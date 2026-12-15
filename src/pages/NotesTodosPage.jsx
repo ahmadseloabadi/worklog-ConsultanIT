@@ -14,6 +14,7 @@ import {
   saveNotesTodosItem,
 } from "@/lib/notesTodos";
 import { requestCalendarAccess, signIn, useSession } from "@/lib/auth";
+import { persistOptimisticMove } from "@/lib/notesTodosBoard";
 
 const FIELD_TYPES = [
   { value: "text", label: "Teks singkat" },
@@ -60,6 +61,7 @@ export default function NotesTodosPage() {
   const [saving, setSaving] = useState(false);
   const [busyItem, setBusyItem] = useState("");
   const [draggedItemId, setDraggedItemId] = useState("");
+  const [dragOverStatus, setDragOverStatus] = useState("");
   const [message, setMessage] = useState(null);
   const editorRef = useRef(null);
 
@@ -204,27 +206,32 @@ export default function NotesTodosPage() {
     if (!TODO_STATUSES.includes(nextStatus) || item.status === nextStatus) return;
     setBusyItem(item.id);
     setMessage(null);
-    try {
-      const nextValues = { ...item.values, __status: nextStatus, __done: nextStatus === "Selesai" };
-      const updated = await saveNotesTodosItem(
+    const nextValues = { ...item.values, __status: nextStatus, __done: nextStatus === "Selesai" };
+    const result = await persistOptimisticMove(
+      items,
+      item.id,
+      nextStatus,
+      (movedItem) => saveNotesTodosItem(
         session.user.email,
         type,
         NOTES_TODOS_SPREADSHEET_ID,
         fields,
         nextValues,
-        { ...item, status: nextStatus, done: nextStatus === "Selesai" }
-      );
-      setItems((current) => current.map((entry) => entry.id === item.id ? updated : entry));
-    } catch (error) {
-      setMessage({ type: "error", text: error.message || "Status To Do tidak dapat diperbarui." });
-    } finally {
-      setBusyItem("");
+        { ...movedItem, done: nextStatus === "Selesai" }
+      ),
+      setItems
+    );
+    if (result.moved && !result.persisted) {
+      setMessage({ type: "error", text: result.error?.message || "Status To Do tidak dapat diperbarui." });
     }
+    setItems(result.items);
+    setBusyItem("");
   }
 
   async function handleDropStatus(itemId, statusName) {
     const item = items.find((entry) => entry.id === itemId);
     setDraggedItemId("");
+    setDragOverStatus("");
     if (item) await handleMoveStatus(item, statusName);
   }
 
@@ -488,17 +495,32 @@ export default function NotesTodosPage() {
                       const statusItems = items.filter((item) => item.status === statusName);
                       return (
                         <section
-                          className="todo-column"
+                          className={`todo-column${dragOverStatus === statusName ? " is-drop-target" : ""}`}
                           key={statusName}
-                          onDragOver={(event) => event.preventDefault()}
+                          aria-labelledby={`todo-column-${statusName}`}
+                          onDragEnter={(event) => {
+                            event.preventDefault();
+                            setDragOverStatus(statusName);
+                          }}
+                          onDragOver={(event) => {
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = "move";
+                            if (dragOverStatus !== statusName) setDragOverStatus(statusName);
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) setDragOverStatus("");
+                          }}
                           onDrop={(event) => {
                             event.preventDefault();
                             void handleDropStatus(event.dataTransfer.getData("text/plain") || draggedItemId, statusName);
                           }}
                         >
                           <header className="todo-column-heading">
-                            <h3>{statusName}</h3>
-                            <span>{statusItems.length}</span>
+                            <div>
+                              <span className="todo-column-kicker">Tahap</span>
+                              <h3 id={`todo-column-${statusName}`}>{statusName}</h3>
+                            </div>
+                            <span aria-label={`${statusItems.length} tugas`}>{statusItems.length}</span>
                           </header>
                           <div className="todo-column-cards">
                             {statusItems.map((item) => (
@@ -506,12 +528,14 @@ export default function NotesTodosPage() {
                                 className={`todo-card${item.status === "Selesai" ? " is-done" : ""}${draggedItemId === item.id ? " is-dragging" : ""}`}
                                 key={item.id}
                                 draggable={busyItem !== item.id}
+                                aria-label={`Tugas ${item.title || "Tanpa judul"}`}
                                 onDragStart={(event) => {
                                   setDraggedItemId(item.id);
+                                  setDragOverStatus(item.status);
                                   event.dataTransfer.effectAllowed = "move";
                                   event.dataTransfer.setData("text/plain", item.id);
                                 }}
-                                onDragEnd={() => setDraggedItemId("")}
+                                onDragEnd={() => { setDraggedItemId(""); setDragOverStatus(""); }}
                               >
                                 <div className="todo-card-topline">
                                   <span className={`todo-priority-dot is-${String(item.values["todo-priority"] || "normal").toLowerCase()}`} />
@@ -520,6 +544,7 @@ export default function NotesTodosPage() {
                                     aria-label={`Status ${item.title}`}
                                     value={item.status}
                                     disabled={busyItem === item.id}
+                                    aria-busy={busyItem === item.id}
                                     onChange={(event) => void handleMoveStatus(item, event.target.value)}
                                   >
                                     {TODO_STATUSES.map((option) => <option key={option} value={option}>{option}</option>)}

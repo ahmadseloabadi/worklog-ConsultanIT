@@ -9633,6 +9633,7 @@ button[aria-busy="true"]::before {
 }
 
 .notes-list-section.is-kanban {
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -9641,22 +9642,31 @@ button[aria-busy="true"]::before {
   grid-template-columns: repeat(3, minmax(190px, 1fr));
   align-items: start;
   gap: 10px;
+  min-width: 0;
   overflow-x: auto;
-  padding-bottom: 5px;
+  padding: 2px 2px 8px;
+  scrollbar-color: #b8c9ba transparent;
+  scrollbar-width: thin;
 }
 
 .todo-column {
   min-width: 0;
   min-height: 260px;
-  padding: 9px;
-  border: 1px solid #e0e7e1;
-  border-radius: 7px;
-  background: #f5f8f4;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  padding: 11px;
+  border: 1px solid #d9e4da;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f7faf7 0%, #f2f7f2 100%);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .todo-column:has(.todo-card.is-dragging) {
   border-color: #9fbaa5;
+}
+
+.todo-column.is-drop-target {
+  border-color: #56816a;
+  background: #edf6ee;
+  box-shadow: inset 0 0 0 2px rgba(86, 129, 106, 0.12);
 }
 
 .todo-column-heading {
@@ -9664,25 +9674,39 @@ button[aria-busy="true"]::before {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 9px;
-  padding: 2px 3px 8px;
+  margin-bottom: 10px;
+  padding: 1px 2px 9px;
   border-bottom: 1px solid #dce5dc;
+}
+
+.todo-column-heading > div {
+  min-width: 0;
+}
+
+.todo-column-kicker {
+  display: block;
+  margin-bottom: 3px;
+  color: #8a998d;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
 }
 
 .todo-column-heading h3 {
   margin: 0;
   color: #3a5044;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .todo-column-heading span {
   display: grid;
-  min-width: 21px;
-  height: 21px;
+  min-width: 24px;
+  height: 24px;
   place-items: center;
   padding: 0 5px;
   border-radius: 999px;
-  background: #e6eee5;
+  background: #e3eee4;
   color: #496051;
   font-size: 10px;
   font-weight: 700;
@@ -9695,9 +9719,9 @@ button[aria-busy="true"]::before {
 
 .todo-card {
   min-width: 0;
-  padding: 10px;
+  padding: 11px;
   border: 1px solid #e1e8e2;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #fff;
   box-shadow: 0 2px 5px rgba(28, 45, 39, 0.035);
   cursor: grab;
@@ -9715,6 +9739,12 @@ button[aria-busy="true"]::before {
 
 .todo-card.is-dragging {
   opacity: 0.45;
+  transform: rotate(1deg) scale(.985);
+}
+
+.todo-card:focus-within {
+  border-color: #56816a;
+  box-shadow: 0 0 0 3px rgba(86, 129, 106, 0.16);
 }
 
 .todo-card.is-done {
@@ -9747,8 +9777,8 @@ button[aria-busy="true"]::before {
 
 .todo-card-status {
   max-width: 140px;
-  min-height: 25px;
-  padding: 2px 5px;
+  min-height: 32px;
+  padding: 3px 7px;
   border: 1px solid #e1e8e2;
   border-radius: 4px;
   background: #fbfcfa;
@@ -9789,7 +9819,9 @@ button[aria-busy="true"]::before {
 }
 
 .todo-card-footer .notes-icon-button {
-  padding: 4px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
 }
 
 .todo-column-empty {
@@ -10094,7 +10126,9 @@ button[aria-busy="true"]::before {
 
 @media (max-width: 420px) {
   .todo-board {
-    grid-template-columns: repeat(3, minmax(175px, 1fr));
+    grid-template-columns: repeat(3, minmax(220px, 1fr));
+    margin-inline: -3px;
+    padding-inline: 3px;
   }
 
   .calendar-day {

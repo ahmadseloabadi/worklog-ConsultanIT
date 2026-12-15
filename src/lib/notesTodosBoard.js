@@ -11,3 +11,21 @@ export function moveItemToStatus(items, itemId, nextStatus) {
     moved: true,
   };
 }
+
+export async function persistOptimisticMove(items, itemId, nextStatus, persist, onOptimisticMove) {
+  const move = moveItemToStatus(items, itemId, nextStatus);
+  if (!move.moved) return { ...move, persisted: false };
+  onOptimisticMove?.(move.items);
+
+  try {
+    const movedItem = move.items.find((item) => item.id === itemId);
+    const savedItem = await persist(movedItem);
+    return {
+      ...move,
+      items: move.items.map((item) => item.id === itemId ? savedItem : item),
+      persisted: true,
+    };
+  } catch (error) {
+    return { ...move, items, persisted: false, error };
+  }
+}
