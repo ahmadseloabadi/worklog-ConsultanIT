@@ -266,7 +266,7 @@ export default function AppHeader() {
             <Icon name="dashboard" className="sidebar-nav-icon" />
             <span>Dashboard</span>
           </NavLink>
-          <div className={`nav-group${workspaceLinks.some((item) => item.path === pathname) ? " has-active-child" : ""}`}>
+          <div className={`nav-group workspace-nav-group${workspaceLinks.some((item) => item.path === pathname) ? " has-active-child" : ""}`}>
             <button
               type="button"
               className="nav-link nav-group-toggle"
