@@ -42,6 +42,22 @@ export function moveItemToStatus(items, itemId, nextStatus) {
   };
 }
 
+export function moveItemToCategory(items, itemId, nextCategory) {
+  const previousItem = items.find((item) => item.id === itemId);
+
+  if (!previousItem) return { items, previousItem, moved: false };
+
+  return {
+    items: items.map((item) =>
+      item.id === itemId
+        ? { ...item, category: nextCategory, values: { ...item.values, __category: nextCategory } }
+        : item
+    ),
+    previousItem,
+    moved: true,
+  };
+}
+
 export async function persistOptimisticMove(items, itemId, nextStatus, persist, onOptimisticMove, onRollback) {
   const move = moveItemToStatus(items, itemId, nextStatus);
   if (!move.moved) return { ...move, persisted: false };

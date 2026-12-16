@@ -20,6 +20,14 @@
   box-sizing: border-box;
 }
 
+select:not(:disabled) {
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: not-allowed;
+}
+
 html {
   min-width: 0;
   background: var(--paper);
@@ -9633,6 +9641,32 @@ button[aria-busy="true"]::before {
 
 .notes-item-detail strong {
   color: #34493e;
+}
+
+.notes-category-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #56675d;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.notes-item-category {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 7px;
+  border: 1px solid #7d8f83;
+  border-radius: 4px;
+  background: #fbfcfa;
+  color: #64736a;
+  font-size: 10px;
+}
+
+.notes-item-category:focus-visible {
+  outline: 3px solid #26735d;
+  outline-offset: 2px;
 }
 
 .notes-item-date,

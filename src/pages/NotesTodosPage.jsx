@@ -15,7 +15,7 @@ import {
   saveNotesTodosItem,
 } from "@/lib/notesTodos";
 import { requestCalendarAccess, signIn, useSession } from "@/lib/auth";
-import { persistOptimisticMove, reconcileItemsForBoard, scrollBoardWithKeyboard } from "@/lib/notesTodosBoard";
+import { moveItemToCategory, persistOptimisticMove, reconcileItemsForBoard, scrollBoardWithKeyboard } from "@/lib/notesTodosBoard";
 import { setTaxonomyEntryEnabled } from "@/lib/notesTodosTaxonomy";
 
 const FIELD_TYPES = [
@@ -416,7 +416,7 @@ export default function NotesTodosPage() {
   async function handleMoveCategory(item, nextCategory) {
     if (!session?.user?.email || !activeCategories.some((category) => category.name === nextCategory) || item.category === nextCategory) return;
     const previousCategory = item.category;
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, category: nextCategory, values: { ...entry.values, __category: nextCategory } } : entry));
+    setItems((current) => moveItemToCategory(current, item.id, nextCategory).items);
     setBusyItem(item.id);
     try {
       await saveNotesTodosItem(session.user.email, type, NOTES_TODOS_SPREADSHEET_ID, fields, { ...item.values, __category: nextCategory }, { ...item, category: nextCategory }, { categories, statuses });
@@ -887,6 +887,18 @@ export default function NotesTodosPage() {
                             {categoryItems.map((item) => (
                               <article className={`notes-item${draggedItemId === item.id ? " is-dragging" : ""}`} key={item.id} draggable={busyItem !== item.id} onDragStart={(event) => { setDraggedItemId(item.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); }} onDragEnd={() => { setDraggedItemId(""); setDragOverCategory(""); }}>
                                 <div className="notes-item-content">
+                                  <label className="notes-category-control">
+                                    <span>Kategori</span>
+                                    <select
+                                      className="notes-item-category"
+                                      value={item.category}
+                                      disabled={busyItem === item.id}
+                                      aria-busy={busyItem === item.id}
+                                      onChange={(event) => void handleMoveCategory(item, event.target.value)}
+                                    >
+                                      {activeCategories.map((option) => <option key={option.name} value={option.name}>{option.name}</option>)}
+                                    </select>
+                                  </label>
                                   <h3>{item.title || "Tanpa judul"}</h3>
                                   {fields.filter((field) => field.id !== titleField?.id && item.values[field.id] !== undefined && item.values[field.id] !== "").map((field) => <p className="notes-item-detail" key={field.id}><strong>{field.label}:</strong> {field.type === "checkbox" ? (item.values[field.id] ? "Ya" : "Tidak") : item.values[field.id]}</p>)}
                                   {item.dueDate && <span className="notes-item-date">Jatuh tempo {item.dueDate}</span>}
