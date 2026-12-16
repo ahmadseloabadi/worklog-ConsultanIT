@@ -19,4 +19,4 @@ worklog-service-*.json
 !/.github/**
 docs
 *.test.js
-
+/.superpowers/
