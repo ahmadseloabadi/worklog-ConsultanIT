@@ -9305,9 +9305,9 @@ button[aria-busy="true"]::before {
 }
 
 .notes-workspace {
-  display: grid;
+  /* display: grid; */
   grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.1fr);
-  align-items: start;
+  /* align-items: start; */
   gap: 20px;
 }
 
