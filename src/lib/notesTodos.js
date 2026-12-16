@@ -1,6 +1,12 @@
 import { getSheetsClient } from "@/lib/googleClient";
+import {
+  buildTaxonomyBatchData,
+  normalizeTaxonomy,
+  reconcileItemRows,
+  reconcileItemValues,
+} from "@/lib/notesTodosTaxonomy";
 
-export const NOTES_TODOS_SPREADSHEET_ID = "1BLIZ5YU5GaOZrTiRzjMJVb1Pe33gep3QRUBmTDid5mo";
+export const NOTES_TODOS_SPREADSHEET_ID = import.meta.env.VITE_NOTES_TODOS_SPREADSHEET_ID?.trim() || "";
 const HEADER = ["ID", "Akun Gmail", "Judul", "Dibuat", "Diperbarui", "Data"];
 const ALLOWED_TYPES = new Set(["text", "textarea", "date", "select", "checkbox"]);
 export const DEFAULT_NOTE_CATEGORIES = ["Penting", "Pribadi", "Lainnya"];
@@ -56,8 +62,11 @@ function quoteSheet(name) {
 }
 
 async function ensureSheet(email, type) {
+  const spreadsheetId = String(type.spreadsheetId || "").trim();
+  if (!spreadsheetId) {
+    throw new Error("Konfigurasi spreadsheet Catatan/To Do belum diatur. Isi VITE_NOTES_TODOS_SPREADSHEET_ID di .env.local atau pengaturan environment deployment.");
+  }
   const sheets = getSheetsClient();
-  const spreadsheetId = type.spreadsheetId;
   const tabType = type.type;
   const name = sheetFor(email, tabType);
   const meta = await sheets.spreadsheets.get({ spreadsheetId });
@@ -142,11 +151,11 @@ function cleanFields(fields) {
   });
 }
 
-function cleanLabels(labels, fallback, label) {
-  const clean = [...new Set((Array.isArray(labels) ? labels : fallback)
-    .map((value) => String(value || "").trim())
-    .filter(Boolean))].slice(0, 20);
-  if (!clean.length) throw new Error(`${label} harus memiliki minimal satu pilihan.`);
+function cleanTaxonomy(entries, fallback, label, fallbackName) {
+  const clean = normalizeTaxonomy(entries, fallback, fallbackName);
+  const limit = fallbackName ? 21 : 20;
+  if (clean.length > limit) throw new Error(`${label} harus memiliki maksimal ${limit} pilihan.`);
+  if (!clean.some((entry) => entry.enabled)) throw new Error(`${label} harus memiliki minimal satu pilihan aktif.`);
   return clean;
 }
 
@@ -156,9 +165,13 @@ function parseSchema(raw, type) {
   const fields = cleanFields(schema?.fields || DEFAULT_FIELDS[type]);
   return {
     fields,
-    categories: cleanLabels(schema?.categories, DEFAULT_NOTE_CATEGORIES, "Kategori"),
-    statuses: cleanLabels(schema?.statuses, DEFAULT_TODO_STATUSES, "Status To Do"),
+    categories: cleanTaxonomy(schema?.categories, DEFAULT_NOTE_CATEGORIES, "Kategori", "Lainnya"),
+    statuses: cleanTaxonomy(schema?.statuses, DEFAULT_TODO_STATUSES, "Status To Do"),
   };
+}
+
+function activeNames(taxonomy) {
+  return taxonomy.filter((entry) => entry.enabled).map((entry) => entry.name);
 }
 
 function getSummary(fields, values) {
@@ -186,10 +199,12 @@ export async function loadNotesTodos(email, type, spreadsheetId) {
   );
   const schema = schemaRow ? parseSchema(schemaRow[5], type) : {
     fields: DEFAULT_FIELDS[type],
-    categories: DEFAULT_NOTE_CATEGORIES,
-    statuses: DEFAULT_TODO_STATUSES,
+    categories: cleanTaxonomy(DEFAULT_NOTE_CATEGORIES, DEFAULT_NOTE_CATEGORIES, "Kategori", "Lainnya"),
+    statuses: cleanTaxonomy(DEFAULT_TODO_STATUSES, DEFAULT_TODO_STATUSES, "Status To Do"),
   };
   const fields = schema.fields;
+  const categories = activeNames(schema.categories);
+  const statuses = activeNames(schema.statuses);
   const items = rows.flatMap((row) => {
     const rowEmail = String(row[1] || "").trim().toLowerCase();
     if (!row[0] || row[0] === "__FORM_SCHEMA__" || rowEmail !== owner) return [];
@@ -197,17 +212,16 @@ export async function loadNotesTodos(email, type, spreadsheetId) {
     if (!values || typeof values !== "object" || Array.isArray(values)) {
       throw new Error("Data item Catatan/To Do di spreadsheet tidak valid.");
     }
+    const normalizedValues = reconcileItemValues(values, type, type === "notes" ? categories : statuses);
     return [{
       id: row[0],
-      title: getSummary(fields, values),
-      dueDate: getDueDate(fields, values),
-      values,
-      done: Boolean(values.__done),
-      status: schema.statuses.includes(values.__status)
-        ? values.__status
-        : values.__done ? schema.statuses[schema.statuses.length - 1] : schema.statuses[0],
-      category: schema.categories.includes(values.__category) ? values.__category : schema.categories[0],
-      calendarEvent: values.__calendarEvent || null,
+      title: getSummary(fields, normalizedValues),
+      dueDate: getDueDate(fields, normalizedValues),
+      values: normalizedValues,
+      done: Boolean(normalizedValues.__done),
+      status: type === "todos" ? normalizedValues.__status : statuses[0],
+      category: type === "notes" ? normalizedValues.__category : categories[0],
+      calendarEvent: normalizedValues.__calendarEvent || null,
       createdAt: row[3] || "",
       updatedAt: row[4] || "",
     }];
@@ -217,12 +231,12 @@ export async function loadNotesTodos(email, type, spreadsheetId) {
 
 export async function saveNotesTodosFields(email, type, spreadsheetId, fields, preferences = {}) {
   const clean = cleanFields(fields);
-  const categories = cleanLabels(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori");
-  const statuses = cleanLabels(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
+  const categories = cleanTaxonomy(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori", "Lainnya");
+  const statuses = cleanTaxonomy(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
   const { sheets, name } = await ensureSheet(email, { type, spreadsheetId });
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: `${quoteSheet(name)}!A2:B`,
+    range: `${quoteSheet(name)}!A2:F`,
   });
   const rows = response.data.values || [];
   const owner = normalizeEmail(email);
@@ -230,19 +244,30 @@ export async function saveNotesTodosFields(email, type, spreadsheetId, fields, p
     (row) => row[0] === "__FORM_SCHEMA__" && String(row[1] || "").trim().toLowerCase() === owner
   );
   const targetRow = index < 0 ? rows.length + 2 : index + 2;
-  await sheets.spreadsheets.values.update({
+  const itemUpdates = reconcileItemRows(
+    rows,
+    owner,
+    type,
+    activeNames(type === "notes" ? categories : statuses),
+  );
+  const schemaRow = [
+    "__FORM_SCHEMA__",
+    owner,
+    "Form kustom",
+    "",
+    new Date().toISOString(),
+    JSON.stringify({ fields: clean, categories, statuses }),
+  ];
+  await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId,
-    range: `${quoteSheet(name)}!A${targetRow}:F${targetRow}`,
     valueInputOption: "RAW",
     requestBody: {
-      values: [[
-        "__FORM_SCHEMA__",
-        owner,
-        "Form kustom",
-        "",
-        new Date().toISOString(),
-        JSON.stringify({ fields: clean, categories, statuses }),
-      ]],
+      data: buildTaxonomyBatchData(
+        `${quoteSheet(name)}!A${targetRow}:F${targetRow}`,
+        schemaRow,
+        `${quoteSheet(name)}!F`,
+        itemUpdates,
+      ),
     },
   });
   return clean;
@@ -250,22 +275,24 @@ export async function saveNotesTodosFields(email, type, spreadsheetId, fields, p
 
 export async function saveNotesTodosItem(email, type, spreadsheetId, fields, values, previous, preferences = {}) {
   const cleanFieldsList = cleanFields(fields);
-  const categories = cleanLabels(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori");
-  const statuses = cleanLabels(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
+  const categories = cleanTaxonomy(preferences.categories, DEFAULT_NOTE_CATEGORIES, "Kategori", "Lainnya");
+  const statuses = cleanTaxonomy(preferences.statuses, DEFAULT_TODO_STATUSES, "Status To Do");
+  const activeCategories = activeNames(categories);
+  const activeStatuses = activeNames(statuses);
   const cleanValues = Object.fromEntries(
     cleanFieldsList.map((field) => [field.id, values[field.id] ?? (field.type === "checkbox" ? false : "")])
   );
   if (type === "todos") {
-    const status = statuses.includes(values.__status)
+    const status = activeStatuses.includes(values.__status)
       ? values.__status
-      : previous?.status || (previous?.done ? statuses[statuses.length - 1] : statuses[0]);
+      : activeStatuses.includes(previous?.status) ? previous.status : activeStatuses[0];
     cleanValues.__status = status;
-    cleanValues.__done = status === "Selesai";
+    cleanValues.__done = status === activeStatuses[activeStatuses.length - 1];
   }
   if (type === "notes") {
-    cleanValues.__category = categories.includes(values.__category)
+    cleanValues.__category = activeCategories.includes(values.__category)
       ? values.__category
-      : previous?.category || categories[0];
+      : activeCategories.includes(previous?.category) ? previous.category : "Lainnya";
   }
   if (previous?.calendarEvent) cleanValues.__calendarEvent = previous.calendarEvent;
   const now = new Date().toISOString();

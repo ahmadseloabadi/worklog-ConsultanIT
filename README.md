@@ -52,11 +52,11 @@ Status laporan mengikuti kolom `Tgl Selesai`: tanggal terisi berarti **Selesai**
 
 ```bash
 npm install
-cp .env.example .env      # isi VITE_GOOGLE_CLIENT_ID
+cp .env.example .env.local # isi VITE_GOOGLE_CLIENT_ID dan VITE_NOTES_TODOS_SPREADSHEET_ID
 npm run dev               # http://localhost:3000
 ```
 
-Lalu buka menu **Setup Google**, tempel link spreadsheet laporan (dan folder Drive jika ingin mengunggah bukti gambar), tekan **Simpan setup**. Menu **Catatan** dan **To Do** menggunakan spreadsheet bersama [Catatan & To Do](https://docs.google.com/spreadsheets/d/1BLIZ5YU5GaOZrTiRzjMJVb1Pe33gep3QRUBmTDid5mo/edit); setiap akun yang login menyimpan form dan item pada tab terpisah berdasarkan Gmail. Berikan izin Editor pada spreadsheet tersebut kepada setiap akun yang perlu menggunakannya. Kalender juga membaca data dari spreadsheet ini.
+Lalu buka menu **Setup Google**, tempel link spreadsheet laporan (dan folder Drive jika ingin mengunggah bukti gambar), tekan **Simpan setup**. Menu **Catatan**, **To Do**, dan Kalender menggunakan spreadsheet bersama [Catatan & To Do](https://docs.google.com/spreadsheets/d/1BLIZ5YU5GaOZrTiRzjMJVb1Pe33gep3QRUBmTDid5mo/edit), dengan ID yang diatur melalui `VITE_NOTES_TODOS_SPREADSHEET_ID`. Setiap akun yang login menyimpan form dan item pada tab terpisah berdasarkan Gmail. Berikan izin Editor pada spreadsheet tersebut kepada setiap akun yang perlu menggunakannya.
 
 Untuk menghubungkan To Do ke kalender, isi field tanggal pada tugas lalu pilih ikon kalender. Izin Google Calendar diminta hanya saat fitur ini digunakan; item dijadwalkan sebagai acara sepanjang hari dan dapat diperbarui dari item yang sama. Bila spreadsheet yang sama dibagikan ke beberapa akun, semua editor spreadsheet tetap dapat melihat semua tab—gunakan spreadsheet dengan izin Google terpisah untuk isolasi akses yang sebenarnya.
 
@@ -73,11 +73,13 @@ dihitung sebagai skor Kompetitif.
 ## 3. Deploy gratis
 
 **Vercel**: import repository, framework terdeteksi otomatis (Vite). Tambahkan Environment Variable
-`VITE_GOOGLE_CLIENT_ID` (dan `VITE_ALLOWED_EMAIL_DOMAIN` bila perlu), lalu Deploy. `vercel.json` sudah mengatur
+`VITE_GOOGLE_CLIENT_ID` dan `VITE_NOTES_TODOS_SPREADSHEET_ID` (serta `VITE_ALLOWED_EMAIL_DOMAIN` bila perlu), lalu Deploy. `vercel.json` sudah mengatur
 fallback SPA dan cache aset.
 
 **GitHub Pages**: push ke branch `main`. Di repository: Settings → Pages → Source = **GitHub Actions**, lalu
-Settings → Secrets and variables → Actions → **Variables** → tambah `VITE_GOOGLE_CLIENT_ID`. Workflow
+Settings → Secrets and variables → Actions: tambahkan `VITE_GOOGLE_CLIENT_ID` (serta
+`VITE_ALLOWED_EMAIL_DOMAIN` bila perlu) di **Repository secrets** dan
+`VITE_NOTES_TODOS_SPREADSHEET_ID` di **Variables**. Workflow
 `.github/workflows/deploy.yml` akan build dan publish. (Paket gratis GitHub Pages memerlukan repository publik.)
 
 Tambahkan URL hasil deploy ke **Authorized JavaScript origins** (langkah 1).
