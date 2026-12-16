@@ -1401,6 +1401,8 @@ button {
   cursor: pointer;
   font-size: 12px;
   font-weight: 700;
+  display: flex;
+  align-items: center;
 }
 
 .clear-form-button:hover:not(:disabled) {
@@ -9559,7 +9561,7 @@ button[aria-busy="true"]::before {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 43px;
   padding: 0 11px;
   white-space: nowrap;
 }
@@ -10036,7 +10038,11 @@ button[aria-busy="true"]::before {
 
 .todo-board-toolbar > button {
   min-height: 40px;
+  display:flex;
+  align-items: center;
+  gap: 6px;
 }
+ 
 
 .todo-board-toolbar .notes-count {
   margin-right: 4px;
